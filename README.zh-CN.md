@@ -47,31 +47,75 @@ Zed 用户设置与扩展期望清单的双向同步客户端，支持 GitHub Gi
 | Windows | x86_64 | `zed-settings-sync-lsp-x86_64-pc-windows-msvc.zip` |
 | Windows | ARM64 | `zed-settings-sync-lsp-aarch64-pc-windows-msvc.zip` |
 
-每个归档都同时包含：
+每个归档都同时包含两个二进制和当前平台的安装/卸载脚本：
 
 ```text
+# Linux
 zed-settings-sync-lsp
 zed-settings-sync-window
+install-linux.sh
+uninstall-linux.sh
+
+# macOS
+zed-settings-sync-lsp
+zed-settings-sync-window
+install-macos.sh
+uninstall-macos.sh
+
+# Windows
+zed-settings-sync-lsp.exe
+zed-settings-sync-window.exe
+install-windows.ps1
+uninstall-windows.ps1
 ```
 
 Windows 对应文件带 `.exe`。两个二进制**必须放在同一目录**，LSP 会从自身目录查找设置窗口。
 
-#### Linux / macOS
+#### Linux
 
 ```bash
 tar -xzf zed-settings-sync-lsp-<target>.tar.gz
-mkdir -p ~/.local/bin
-cp zed-settings-sync-lsp zed-settings-sync-window ~/.local/bin/
-chmod +x ~/.local/bin/zed-settings-sync-lsp ~/.local/bin/zed-settings-sync-window
+chmod +x install-linux.sh uninstall-linux.sh
+./install-linux.sh
 ```
 
-确认 `~/.local/bin` 在 `PATH` 中，然后运行：
+安装脚本会把两个二进制复制到 `${ZED_SETTINGS_SYNC_PREFIX:-$HOME/.local/bin}`，备份已有安装并设置可执行权限；如果目录不在 `PATH` 中，会打印配置提示。启动设置窗口：
 
 ```bash
 zed-settings-sync-window
 ```
 
+卸载：
+
+```bash
+./uninstall-linux.sh
+./uninstall-linux.sh --purge
+```
+
+`--purge` 会额外删除本机同步状态和安装备份，但不会删除钥匙串凭据，也不会修改 Zed 设置。
+
 Linux 运行环境需要 WebKitGTK 4.1、GTK 3、libsoup3 和 libdbus；主流桌面环境通常已自带。
+
+#### macOS
+
+```bash
+tar -xzf zed-settings-sync-lsp-<target>.tar.gz
+chmod +x install-macos.sh uninstall-macos.sh
+./install-macos.sh
+```
+
+安装脚本使用与 Linux 相同的 `${ZED_SETTINGS_SYNC_PREFIX:-$HOME/.local/bin}` 目标目录，自动备份已有二进制；目录不在 `PATH` 中时会打印配置提示。启动设置窗口：
+
+```bash
+zed-settings-sync-window
+```
+
+卸载：
+
+```bash
+./uninstall-macos.sh
+./uninstall-macos.sh --purge
+```
 
 macOS 的预编译二进制未签名，首次运行若被 Gatekeeper 阻止，请到“系统设置 → 隐私与安全性”中手动允许。
 
@@ -79,18 +123,28 @@ macOS 的预编译二进制未签名，首次运行若被 Gatekeeper 阻止，�
 
 ```powershell
 Expand-Archive zed-settings-sync-lsp-<target>.zip -DestinationPath $env:TEMP\zed-sync -Force
-New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\ZedSettingsSync" | Out-Null
-Copy-Item "$env:TEMP\zed-sync\zed-settings-sync-lsp.exe" "$env:LOCALAPPDATA\ZedSettingsSync\"
-Copy-Item "$env:TEMP\zed-sync\zed-settings-sync-window.exe" "$env:LOCALAPPDATA\ZedSettingsSync\"
+Set-Location $env:TEMP\zed-sync
+powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
 ```
 
-将 `%LOCALAPPDATA%\ZedSettingsSync` 加入用户 `PATH`，重新打开终端后运行：
+安装脚本会把两个可执行文件复制到 `%LOCALAPPDATA%\ZedSettingsSync\bin`，备份已有安装，并把该目录加入当前用户 `PATH`。重新打开终端后运行：
 
 ```powershell
 zed-settings-sync-window.exe
 ```
 
+卸载：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\uninstall-windows.ps1
+powershell -ExecutionPolicy Bypass -File .\uninstall-windows.ps1 -Purge
+```
+
+`-Purge` 会额外删除本机同步状态和安装备份，但不会删除 Windows 凭据管理器中的凭据，也不会修改 Zed 设置。
+
 Windows 10/11 通常已包含 WebView2 Runtime。若无，请先安装 Microsoft Edge WebView2 Runtime。
+
+也可以不使用脚本，把两个二进制手动复制到同一目录并加入 `PATH`。
 
 #### 关于自动下载
 
@@ -355,6 +409,7 @@ lsp/          Zed LSP：Code Action、通知、监听、轮询、自动同步
 gui/          设置页面、语言资源与 loopback API
 settings-window/ Tauri 原生设置窗口
 cli/          诊断、自动化、迁移和恢复
+packaging/    Linux、macOS、Windows 安装与卸载脚本
 test_support/ 测试夹具
 ```
 
@@ -371,15 +426,16 @@ test_support/ 测试夹具
 - LSP initialize、Code Action 和命令注册。
 - 设置窗口内部 API 鉴权。
 - 五种界面语言的键集一致性和 locale 路由。
+- Release 工作流中的 Unix/Windows 安装与卸载脚本。
 
 ## 发布
 
-当前版本：**[v0.1.0](https://github.com/WenYin-Community/zed-sync/releases/tag/v0.1.0)**，包含 Linux、macOS、Windows 的 x86_64/aarch64 六组资产。
+当前版本：**[v0.1.1](https://github.com/WenYin-Community/zed-sync/releases/tag/v0.1.1)**，包含 Linux、macOS、Windows 的 x86_64/aarch64 六组资产，每组均带对应平台的安装和卸载脚本。
 
 推送 `v*` tag 会触发 GitHub Actions：
 
 1. 为 Linux x86_64/aarch64、macOS x86_64/aarch64、Windows x86_64/aarch64 构建 LSP 和 Tauri 设置窗口。
-2. 上传同时包含两个二进制的 `zed-settings-sync-lsp-<target>.tar.gz` 或 `.zip`。
+2. 上传同时包含两个二进制和对应安装/卸载脚本的 `zed-settings-sync-lsp-<target>.tar.gz` 或 `.zip`。
 3. 创建 GitHub Release。
 
 Zed 扩展从 `WenYin-Community/zed-sync` 最新稳定 Release 下载资产；LSP 从同目录发现设置窗口二进制。

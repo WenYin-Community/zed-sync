@@ -1,9 +1,9 @@
 id = "settings-sync"
 name = "Settings Sync"
-version = "0.1.0"
+version = "0.1.1"
 schema_version = 1
 authors = ["WenYin Community contributors"]
-description = "Bidirectional Zed settings and extension-list synchronization for GitHub Gist and WebDAV"
+description = "Bidirectional Zed settings and extension-list synchronization for GitHub Gist and WebDAV with a native Tauri settings window"
 repository = "https://github.com/WenYin-Community/zed-sync"
 
 [language_servers.settings-sync]

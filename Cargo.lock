@@ -582,7 +582,7 @@ dependencies = [
 
 [[package]]
 name = "common"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "chrono",
@@ -1708,7 +1708,7 @@ dependencies = [
 
 [[package]]
 name = "gui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -3375,7 +3375,7 @@ dependencies = [
 
 [[package]]
 name = "providers"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4748,7 +4748,7 @@ dependencies = [
 
 [[package]]
 name = "test_support"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "common",
  "serde",
@@ -6100,14 +6100,14 @@ dependencies = [
 
 [[package]]
 name = "zed-settings-sync"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "zed_extension_api",
 ]
 
 [[package]]
 name = "zed-settings-sync-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clap",
  "common",
@@ -6118,7 +6118,7 @@ dependencies = [
 
 [[package]]
 name = "zed-settings-sync-lsp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "common",
@@ -6134,7 +6134,7 @@ dependencies = [
 
 [[package]]
 name = "zed-settings-sync-window"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "gui",

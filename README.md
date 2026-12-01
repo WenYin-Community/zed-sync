@@ -47,31 +47,75 @@ Download the asset matching your system from [Releases](https://github.com/WenYi
 | Windows | x86_64 | `zed-settings-sync-lsp-x86_64-pc-windows-msvc.zip` |
 | Windows | ARM64 | `zed-settings-sync-lsp-aarch64-pc-windows-msvc.zip` |
 
-Every archive contains both binaries:
+Every archive contains both binaries and the platform's install/uninstall scripts:
 
 ```text
+# Linux
 zed-settings-sync-lsp
 zed-settings-sync-window
+install-linux.sh
+uninstall-linux.sh
+
+# macOS
+zed-settings-sync-lsp
+zed-settings-sync-window
+install-macos.sh
+uninstall-macos.sh
+
+# Windows
+zed-settings-sync-lsp.exe
+zed-settings-sync-window.exe
+install-windows.ps1
+uninstall-windows.ps1
 ```
 
-On Windows the files have an `.exe` suffix. **Both binaries must remain in the same directory** because the LSP locates the settings window next to itself.
+**Both binaries must remain in the same directory** because the LSP locates the settings window next to itself.
 
-#### Linux / macOS
+#### Linux
 
 ```bash
 tar -xzf zed-settings-sync-lsp-<target>.tar.gz
-mkdir -p ~/.local/bin
-cp zed-settings-sync-lsp zed-settings-sync-window ~/.local/bin/
-chmod +x ~/.local/bin/zed-settings-sync-lsp ~/.local/bin/zed-settings-sync-window
+chmod +x install-linux.sh uninstall-linux.sh
+./install-linux.sh
 ```
 
-Make sure `~/.local/bin` is on `PATH`, then start the native settings window:
+The installer copies both binaries to `${ZED_SETTINGS_SYNC_PREFIX:-$HOME/.local/bin}`, backs up an existing installation, marks the binaries executable, and prints a `PATH` instruction when needed. Start the window with:
 
 ```bash
 zed-settings-sync-window
 ```
 
+Uninstall:
+
+```bash
+./uninstall-linux.sh
+./uninstall-linux.sh --purge
+```
+
+`--purge` also removes local synchronization state and install backups. It does not remove keyring credentials or modify Zed settings.
+
 The Linux runtime requires WebKitGTK 4.1, GTK 3, libsoup3, and libdbus. Most desktop installations already provide them.
+
+#### macOS
+
+```bash
+tar -xzf zed-settings-sync-lsp-<target>.tar.gz
+chmod +x install-macos.sh uninstall-macos.sh
+./install-macos.sh
+```
+
+The macOS installer uses the same `${ZED_SETTINGS_SYNC_PREFIX:-$HOME/.local/bin}` destination, creates a backup, and prints a `PATH` instruction when needed. Start the window with:
+
+```bash
+zed-settings-sync-window
+```
+
+Uninstall:
+
+```bash
+./uninstall-macos.sh
+./uninstall-macos.sh --purge
+```
 
 The macOS binaries are unsigned. If Gatekeeper blocks the first launch, allow the application manually under **System Settings → Privacy & Security**.
 
@@ -79,18 +123,28 @@ The macOS binaries are unsigned. If Gatekeeper blocks the first launch, allow th
 
 ```powershell
 Expand-Archive zed-settings-sync-lsp-<target>.zip -DestinationPath $env:TEMP\zed-sync -Force
-New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\ZedSettingsSync" | Out-Null
-Copy-Item "$env:TEMP\zed-sync\zed-settings-sync-lsp.exe" "$env:LOCALAPPDATA\ZedSettingsSync\"
-Copy-Item "$env:TEMP\zed-sync\zed-settings-sync-window.exe" "$env:LOCALAPPDATA\ZedSettingsSync\"
+Set-Location $env:TEMP\zed-sync
+powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
 ```
 
-Add `%LOCALAPPDATA%\ZedSettingsSync` to the user `PATH`, reopen the terminal, and run:
+The installer copies both executables to `%LOCALAPPDATA%\ZedSettingsSync\bin`, backs up an existing installation, and adds that directory to the user `PATH`. Open a new terminal and run:
 
 ```powershell
 zed-settings-sync-window.exe
 ```
 
+Uninstall:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\uninstall-windows.ps1
+powershell -ExecutionPolicy Bypass -File .\uninstall-windows.ps1 -Purge
+```
+
+`-Purge` also removes local synchronization state and install backups. It does not remove Windows Credential Manager entries or modify Zed settings.
+
 Windows 10/11 normally includes the WebView2 Runtime. If it is missing, install Microsoft Edge WebView2 Runtime first.
+
+You can also copy both binaries manually into any directory, keep them together, and add that directory to `PATH`.
 
 #### Automatic download
 
@@ -355,6 +409,7 @@ lsp/          Zed LSP: code actions, notifications, watching, polling, automatic
 gui/          Settings pages, locale resources, and loopback API
 settings-window/ Tauri native settings window
 cli/          Diagnostics, automation, migration, and recovery
+packaging/    Linux, macOS, and Windows install/uninstall scripts
 test_support/ Test fixtures
 ```
 
@@ -371,15 +426,16 @@ Test coverage includes:
 - LSP initialize, code actions, and command registration.
 - Settings-window internal API authorization.
 - Locale key-set consistency across five languages and locale routes.
+- Unix and Windows install/uninstall scripts in the release workflow.
 
 ## Release
 
-Current version: **[v0.1.0](https://github.com/WenYin-Community/zed-sync/releases/tag/v0.1.0)**, with six Linux, macOS, and Windows assets covering x86_64 and aarch64.
+Current version: **[v0.1.1](https://github.com/WenYin-Community/zed-sync/releases/tag/v0.1.1)**, with six Linux, macOS, and Windows assets covering x86_64 and aarch64. Each asset includes platform-specific install and uninstall scripts.
 
 Pushing a `v*` tag triggers GitHub Actions:
 
 1. Build the LSP and Tauri settings window for Linux x86_64/aarch64, macOS x86_64/aarch64, and Windows x86_64/aarch64.
-2. Upload `zed-settings-sync-lsp-<target>.tar.gz` or `.zip`, each containing both binaries.
+2. Upload `zed-settings-sync-lsp-<target>.tar.gz` or `.zip`, each containing both binaries plus the matching install/uninstall scripts.
 3. Create a GitHub Release.
 
 The Zed extension downloads assets from the latest stable Release in `WenYin-Community/zed-sync`; the LSP finds the settings window in the same directory.
