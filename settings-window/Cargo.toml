@@ -1,0 +1,16 @@
+[package]
+name = "zed-settings-sync-window"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+gui = { path = "../gui" }
+tauri = { version = "2.13.0" }
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = ["codegen"] }

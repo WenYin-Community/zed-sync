@@ -1,15 +1,14 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::Arc;
 
 use clap::{Parser, Subcommand};
-use common::backend::SyncBackend;
 use common::config::{BackendConfig, SyncConfig, default_state_dir, zed_config_dir};
 use common::engine::{SyncEngine, SyncReport, SyncStatus};
 use common::plan::Approvals;
-use common::state::StateStore;
+use common::state::{LocalChanges, StateStore, read_config_files};
 use providers::gist::GistBackend;
-use providers::webdav::{WebDavAuth, WebDavBackend};
+use providers::runtime::{build_backend, resolve_secret};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -31,6 +30,8 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Open the native Tauri settings window.
+    Ui,
     /// Show local synchronization state.
     Status,
     /// Check backend connectivity and permissions.
@@ -46,12 +47,30 @@ enum Command {
         /// Approve installation of a newly added remote extension.
         #[arg(long = "approve-extension")]
         approve_extensions: Vec<String>,
+        /// Resolve a divergent item by keeping the local version.
+        #[arg(long = "keep-local")]
+        keep_local: Vec<String>,
+        /// Resolve a divergent item by using the remote version.
+        #[arg(long = "keep-remote")]
+        keep_remote: Vec<String>,
     },
     /// Create a secret Gist for a new backend.
     CreateGist {
         /// Gist description.
         #[arg(long, default_value = "Zed Settings Sync snapshot")]
         description: String,
+    },
+    /// Import files from the legacy per-file Gist layout.
+    ImportLegacyGist {
+        /// Gist ID containing the legacy files.
+        #[arg(long)]
+        gist_id: String,
+        /// Overwrite files that already exist locally.
+        #[arg(long)]
+        overwrite: bool,
+        /// Also import settings.json. This can replace the local sync configuration.
+        #[arg(long)]
+        include_settings: bool,
     },
 }
 
@@ -80,11 +99,26 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
         .state_dir
         .map_or_else(default_state_dir, Ok)
         .map_err(|error| error.to_string())?;
-    let config = SyncConfig::load_from_zed_settings(&config_dir.join("settings.json"))
-        .map_err(|error| error.to_string())?;
 
     match cli.command {
+        Command::Ui => {
+            let mut child =
+                gui::launch_settings_window_with_directories(Some(&config_dir), Some(&state_dir))
+                    .map_err(|error| error.to_string())?;
+            println!("Opened native settings window.");
+            let status = tokio::task::spawn_blocking(move || child.wait())
+                .await
+                .map_err(|error| error.to_string())?
+                .map_err(|error| error.to_string())?;
+            if status.success() {
+                Ok(ExitCode::SUCCESS)
+            } else {
+                Err(format!("settings window exited with {status}"))
+            }
+        }
         Command::Status => {
+            let config = SyncConfig::load_from_zed_settings(&config_dir.join("settings.json"))
+                .map_err(|error| error.to_string())?;
             let store = StateStore::new(&state_dir);
             match store.load().map_err(|error| error.to_string())? {
                 Some(state) => {
@@ -102,6 +136,10 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
                         state.remote_version.as_deref().unwrap_or("<none>")
                     );
                     println!(
+                        "last_sync_at: {}",
+                        state.last_sync_at.as_deref().unwrap_or("<never>")
+                    );
+                    println!(
                         "pending_transaction: {}",
                         if state.journal.is_some() { "yes" } else { "no" }
                     );
@@ -117,7 +155,9 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Check => {
-            let backend = build_backend(&config)?;
+            let config = SyncConfig::load_from_zed_settings(&config_dir.join("settings.json"))
+                .map_err(|error| error.to_string())?;
+            let backend = build_backend(&config).map_err(|error| error.to_string())?;
             let capabilities = backend.check().await.map_err(|error| error.to_string())?;
             println!(
                 "backend: ok (conditional_write={}, remote_history={})",
@@ -129,20 +169,29 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
             approve_local_delete,
             approve_remote_delete,
             approve_extensions,
+            keep_local,
+            keep_remote,
         } => {
-            let backend = build_backend(&config)?;
+            let config = SyncConfig::load_from_zed_settings(&config_dir.join("settings.json"))
+                .map_err(|error| error.to_string())?;
+            let backend = build_backend(&config).map_err(|error| error.to_string())?;
             let backend_id = config.backend_id().map_err(|error| error.to_string())?;
             let policy = config
                 .normalization_policy()
                 .map_err(|error| error.to_string())?;
-            let engine = SyncEngine::new(backend, &config_dir, &state_dir, backend_id, policy);
+            let engine = SyncEngine::new(backend, &config_dir, &state_dir, backend_id, policy)
+                .with_enabled_files(config.sync.enabled_files());
             let approvals = Approvals {
                 local_deletions: approve_local_delete.into_iter().collect(),
                 remote_deletions: approve_remote_delete.into_iter().collect(),
                 remote_extensions: approve_extensions.into_iter().collect(),
             };
+            let resolutions = common::plan::Resolutions {
+                local: keep_local.into_iter().collect(),
+                remote: keep_remote.into_iter().collect(),
+            };
             let report = engine
-                .sync(&approvals)
+                .sync_with_resolutions(&approvals, &resolutions)
                 .await
                 .map_err(|error| error.to_string())?;
             print_report(&report);
@@ -155,44 +204,97 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
             })
         }
         Command::CreateGist { description } => {
-            let token = secret_from_env("ZED_SETTINGS_SYNC_TOKEN")?;
+            let token = gist_token(&config_dir)?;
             let id = GistBackend::create_secret_gist(token, description)
                 .await
                 .map_err(|error| error.to_string())?;
             println!("{id}");
             Ok(ExitCode::SUCCESS)
         }
+        Command::ImportLegacyGist {
+            gist_id,
+            overwrite,
+            include_settings,
+        } => {
+            let store = StateStore::new(&state_dir);
+            if store
+                .load()
+                .map_err(|error| error.to_string())?
+                .is_some_and(|state| state.journal.is_some())
+            {
+                return Err(
+                    "an unfinished synchronization transaction exists; run sync first".to_owned(),
+                );
+            }
+            let token = gist_token(&config_dir)?;
+            let backend = GistBackend::new(&gist_id, token).map_err(|error| error.to_string())?;
+            let mut remote = backend
+                .fetch_legacy_files()
+                .await
+                .map_err(|error| error.to_string())?;
+            if !include_settings {
+                remote.remove(common::SETTINGS_FILE);
+                if !remote.is_empty() {
+                    println!(
+                        "settings.json was skipped; pass --include-settings to import it explicitly"
+                    );
+                }
+            }
+            if remote.is_empty() {
+                return Err("legacy Gist contains no importable settings files".to_owned());
+            }
+
+            let current = read_config_files(&config_dir).map_err(|error| error.to_string())?;
+            let mut writes = BTreeMap::new();
+            for (name, content) in remote {
+                if current.contains_key(&name) && !overwrite {
+                    println!("skip {name}: local file exists (use --overwrite)");
+                    continue;
+                }
+                writes.insert(name, content);
+            }
+            if writes.is_empty() {
+                println!("no files imported");
+                return Ok(ExitCode::SUCCESS);
+            }
+            let backup: BTreeMap<String, String> = current
+                .iter()
+                .filter(|(name, _)| writes.contains_key(*name))
+                .map(|(name, content)| (name.clone(), content.clone()))
+                .collect();
+            if let Some(path) = store
+                .backup_files(&config_dir, &backup)
+                .map_err(|error| error.to_string())?
+            {
+                println!("backup: {path}");
+            }
+            LocalChanges {
+                writes,
+                deletes: Vec::new(),
+            }
+            .apply(&config_dir)
+            .map_err(|error| error.to_string())?;
+            println!("legacy import complete; run sync to create the new snapshot");
+            Ok(ExitCode::SUCCESS)
+        }
     }
 }
 
-fn build_backend(config: &SyncConfig) -> Result<Arc<dyn SyncBackend>, String> {
-    match &config.backend {
-        BackendConfig::Gist { gist_id } => {
-            let token = secret_from_env("ZED_SETTINGS_SYNC_TOKEN")?;
-            let backend = GistBackend::new(gist_id, token).map_err(|error| error.to_string())?;
-            Ok(Arc::new(backend))
-        }
-        BackendConfig::Webdav { url, username } => {
-            let auth = if let Some(username) = username {
-                WebDavAuth::Basic {
-                    username: username.clone(),
-                    password: secret_from_env("ZED_SETTINGS_SYNC_PASSWORD")?,
-                }
-            } else {
-                WebDavAuth::Bearer {
-                    token: secret_from_env("ZED_SETTINGS_SYNC_TOKEN")?,
-                }
-            };
-            let backend = WebDavBackend::new(url, auth).map_err(|error| error.to_string())?;
-            Ok(Arc::new(backend))
-        }
+fn gist_token(config_dir: &std::path::Path) -> Result<String, String> {
+    if let Ok(token) = std::env::var("ZED_SETTINGS_SYNC_TOKEN")
+        && !token.is_empty()
+    {
+        return Ok(token);
     }
-}
-
-fn secret_from_env(name: &str) -> Result<String, String> {
-    std::env::var(name).map_err(|_| {
-        format!("missing credential: set {name}; credentials are never read from Zed settings")
-    })
+    let config = SyncConfig::load_from_zed_settings(&config_dir.join("settings.json"))
+        .map_err(|error| error.to_string())?;
+    if !matches!(config.backend, BackendConfig::Gist { .. }) {
+        return Err(
+            "the configured backend is not Gist; set ZED_SETTINGS_SYNC_TOKEN for legacy import"
+                .to_owned(),
+        );
+    }
+    resolve_secret(&config).map_err(|error| error.to_string())
 }
 
 fn print_report(report: &SyncReport) {

@@ -4,6 +4,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use chrono::{SecondsFormat, Utc};
+use fs2::FileExt as _;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -18,6 +19,8 @@ pub struct TransactionJournal {
     pub expected_remote_version: Option<String>,
     pub write_files: Vec<String>,
     pub delete_files: Vec<String>,
+    #[serde(default)]
+    pub materialize_files: Vec<String>,
     pub backup_dir: Option<String>,
     pub created_at: String,
 }
@@ -29,6 +32,8 @@ pub struct PersistedState {
     pub device_id: String,
     pub base: Option<Snapshot>,
     pub remote_version: Option<String>,
+    #[serde(default)]
+    pub last_sync_at: Option<String>,
     pub journal: Option<TransactionJournal>,
 }
 
@@ -41,6 +46,7 @@ impl PersistedState {
             device_id: device_id.into(),
             base: None,
             remote_version: None,
+            last_sync_at: None,
             journal: None,
         }
     }
@@ -78,8 +84,22 @@ impl PersistedState {
             for file in &journal.delete_files {
                 validate_file_name(file)?;
             }
+            for file in &journal.materialize_files {
+                validate_file_name(file)?;
+            }
         }
         Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub struct StateLock {
+    file: fs::File,
+}
+
+impl Drop for StateLock {
+    fn drop(&mut self) {
+        let _ = self.file.unlock();
     }
 }
 
@@ -101,6 +121,32 @@ impl StateStore {
 
     pub fn state_path(&self) -> PathBuf {
         self.root.join("state.json")
+    }
+
+    /// Acquires the cross-process synchronization lock.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Busy`] when another process holds the lock, or an I/O
+    /// error when the lock file cannot be created.
+    pub fn acquire_lock(&self) -> Result<StateLock> {
+        create_private_dir(&self.root)?;
+        let path = self.root.join("sync.lock");
+        let mut options = fs::OpenOptions::new();
+        options.create(true).read(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.mode(0o600);
+        }
+        let file = options
+            .open(&path)
+            .map_err(|error| Error::io(&path, error))?;
+        match file.try_lock_exclusive() {
+            Ok(()) => Ok(StateLock { file }),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Err(Error::Busy),
+            Err(error) => Err(Error::io(path, error)),
+        }
     }
 
     /// Loads persisted state if it exists.
@@ -254,7 +300,7 @@ pub fn compute_local_changes(
     changes
 }
 
-fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| Error::io(parent, error))?;
     }
@@ -361,6 +407,14 @@ mod tests {
         let changes = compute_local_changes(&current, &target);
         assert_eq!(changes.writes["settings.json"], "c");
         assert_eq!(changes.deletes, vec!["keymap.json"]);
+    }
+
+    #[test]
+    fn second_process_lock_is_rejected() {
+        let temp = tempdir().unwrap();
+        let store = StateStore::new(temp.path().join("state"));
+        let _first = store.acquire_lock().unwrap();
+        assert!(matches!(store.acquire_lock(), Err(Error::Busy)));
     }
 
     #[test]

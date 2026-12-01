@@ -1,0 +1,15 @@
+id = "settings-sync"
+name = "Settings Sync"
+version = "0.1.0"
+schema_version = 1
+authors = ["WenYin Community contributors"]
+description = "Bidirectional Zed settings and extension-list synchronization for GitHub Gist and WebDAV"
+repository = "https://github.com/WenYin-Community/zed-sync"
+
+[language_servers.settings-sync]
+name = "Settings Sync LSP"
+languages = ["JSON", "JSONC"]
+
+[language_servers.settings-sync.language_ids]
+"JSON" = "json"
+"JSONC" = "jsonc"

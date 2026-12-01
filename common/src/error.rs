@@ -32,6 +32,12 @@ pub enum Error {
     #[error("could not resolve a local directory: {0}")]
     PathResolution(String),
 
+    #[error("credential store error: {0}")]
+    CredentialStore(String),
+
+    #[error("another synchronization process is active")]
+    Busy,
+
     #[error("invalid snapshot: {0}")]
     InvalidSnapshot(String),
 

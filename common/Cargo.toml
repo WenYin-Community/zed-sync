@@ -9,7 +9,9 @@ publish = false
 [dependencies]
 async-trait = { workspace = true }
 chrono = { workspace = true }
+fs2 = { workspace = true }
 hex = { workspace = true }
+keyring = { workspace = true }
 jsonc-parser = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

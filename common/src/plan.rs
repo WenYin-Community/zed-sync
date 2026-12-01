@@ -77,6 +77,30 @@ pub struct Approvals {
     pub remote_extensions: BTreeSet<String>,
 }
 
+/// Explicit user choices for divergent items.
+///
+/// Keys are logical item names: `settings.json`, optional file names, or
+/// `extensions`. Deletion of `settings.json` cannot be resolved this way.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Resolutions {
+    #[serde(default)]
+    pub local: BTreeSet<String>,
+    #[serde(default)]
+    pub remote: BTreeSet<String>,
+}
+
+impl Resolutions {
+    fn action(&self, item: &str) -> Option<MergeAction> {
+        if self.local.contains(item) {
+            Some(MergeAction::UseLocal)
+        } else if self.remote.contains(item) {
+            Some(MergeAction::UseRemote)
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SyncPlan {
     pub decisions: Vec<ItemDecision>,
@@ -104,6 +128,18 @@ pub fn plan_sync(
     remote: &Payload,
     approvals: &Approvals,
 ) -> SyncPlan {
+    plan_sync_with_resolutions(base, local, remote, approvals, &Resolutions::default())
+}
+
+/// Computes a three-way merge with explicit divergent-item resolutions.
+#[must_use]
+pub fn plan_sync_with_resolutions(
+    base: &Payload,
+    local: &Payload,
+    remote: &Payload,
+    approvals: &Approvals,
+    resolutions: &Resolutions,
+) -> SyncPlan {
     let mut decisions = Vec::new();
     let mut conflicts = Vec::new();
     let mut confirmations = Vec::new();
@@ -116,21 +152,27 @@ pub fn plan_sync(
         let remote_value = remote.files.get(&file).map(String::as_str);
 
         let is_settings = file == SETTINGS_FILE;
-        let action = if is_settings {
+        let deletion_kind = is_settings
+            .then(|| settings_deletion_conflict(base_value, local_value, remote_value))
+            .flatten();
+        let mut action = if is_settings {
             settings_deletion_action(base_value, local_value, remote_value)
                 .unwrap_or_else(|| compare_three_way(base_value, local_value, remote_value))
         } else {
             compare_three_way(base_value, local_value, remote_value)
         };
+        if action == MergeAction::Conflict
+            && deletion_kind.is_none()
+            && let Some(resolved) = resolutions.action(&file)
+        {
+            action = resolved;
+        }
 
         let item = LogicalItem::File(file.clone());
-        if is_settings
-            && let Some(conflict_kind) =
-                settings_conflict(base_value, local_value, remote_value, action)
-        {
+        if action == MergeAction::Conflict {
             conflicts.push(Conflict {
                 item: item.clone(),
-                kind: conflict_kind,
+                kind: deletion_kind.unwrap_or(ConflictKind::Diverged),
             });
             merge_possible = false;
             decisions.push(ItemDecision {
@@ -179,11 +221,16 @@ pub fn plan_sync(
     let base_extensions = extension_hash(base);
     let local_extensions = extension_hash(local);
     let remote_extensions = extension_hash(remote);
-    let extension_action = compare_three_way(
+    let mut extension_action = compare_three_way(
         base_extensions.as_deref(),
         local_extensions.as_deref(),
         remote_extensions.as_deref(),
     );
+    if extension_action == MergeAction::Conflict
+        && let Some(resolved) = resolutions.action("extensions")
+    {
+        extension_action = resolved;
+    }
     let extension_item = LogicalItem::Extensions;
     match extension_action {
         MergeAction::UseLocal => {
@@ -257,11 +304,10 @@ fn is_approved(confirmation: &Confirmation, approvals: &Approvals) -> bool {
     }
 }
 
-fn settings_conflict(
+fn settings_deletion_conflict(
     base: Option<&str>,
     local: Option<&str>,
     remote: Option<&str>,
-    action: MergeAction,
 ) -> Option<ConflictKind> {
     if base.is_some() && local.is_none() && remote.is_none() {
         return Some(ConflictKind::BothSettingsDeleted);
@@ -272,7 +318,7 @@ fn settings_conflict(
     if base.is_some() && remote.is_none() {
         return Some(ConflictKind::RemoteSettingsDeletion);
     }
-    (action == MergeAction::Conflict).then_some(ConflictKind::Diverged)
+    None
 }
 
 fn settings_deletion_action(
@@ -373,6 +419,73 @@ mod tests {
         let plan = plan_sync(&base, &local, &remote, &Approvals::default());
         assert!(!plan.is_applicable());
         assert_eq!(plan.conflicts[0].kind, ConflictKind::Diverged);
+    }
+
+    #[test]
+    fn divergent_settings_can_be_resolved_explicitly() {
+        let base = payload(Some("{\"a\":1}"), &[]);
+        let local = payload(Some("{\"a\":2}"), &[]);
+        let remote = payload(Some("{\"a\":3}"), &[]);
+        let local_choice = Resolutions {
+            local: BTreeSet::from([SETTINGS_FILE.to_owned()]),
+            remote: BTreeSet::new(),
+        };
+        let plan = plan_sync_with_resolutions(
+            &base,
+            &local,
+            &remote,
+            &Approvals::default(),
+            &local_choice,
+        );
+        assert!(plan.is_applicable());
+        assert_eq!(plan.merged.unwrap(), local);
+
+        let remote_choice = Resolutions {
+            local: BTreeSet::new(),
+            remote: BTreeSet::from([SETTINGS_FILE.to_owned()]),
+        };
+        let plan = plan_sync_with_resolutions(
+            &base,
+            &local,
+            &remote,
+            &Approvals::default(),
+            &remote_choice,
+        );
+        assert!(plan.is_applicable());
+        assert_eq!(plan.merged.unwrap(), remote);
+    }
+
+    #[test]
+    fn settings_deletion_cannot_be_resolved_as_divergence() {
+        let base = payload(Some("{\"a\":1}"), &[]);
+        let local = payload(None, &[]);
+        let remote = base.clone();
+        let choice = Resolutions {
+            local: BTreeSet::from([SETTINGS_FILE.to_owned()]),
+            remote: BTreeSet::new(),
+        };
+        let plan =
+            plan_sync_with_resolutions(&base, &local, &remote, &Approvals::default(), &choice);
+        assert!(!plan.is_applicable());
+        assert_eq!(plan.conflicts[0].kind, ConflictKind::LocalSettingsDeletion);
+    }
+
+    #[test]
+    fn divergent_extensions_can_be_resolved_explicitly() {
+        let base = payload(Some("{\"a\":1}"), &[("csharp", true)]);
+        let local = payload(Some("{\"a\":1}"), &[("csharp", false)]);
+        let remote = payload(Some("{\"a\":1}"), &[("csharp", true), ("vue", true)]);
+        let choices = Resolutions {
+            local: BTreeSet::from(["extensions".to_owned()]),
+            remote: BTreeSet::new(),
+        };
+        let plan =
+            plan_sync_with_resolutions(&base, &local, &remote, &Approvals::default(), &choices);
+        assert!(plan.is_applicable());
+        assert_eq!(
+            plan.merged.unwrap().extensions,
+            BTreeMap::from([("csharp".to_owned(), false)])
+        );
     }
 
     #[test]

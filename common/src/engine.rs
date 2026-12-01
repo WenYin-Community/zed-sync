@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -6,9 +6,9 @@ use uuid::Uuid;
 
 use crate::backend::{BackendError, RemoteSnapshot, SyncBackend};
 use crate::error::{Error, Result};
-use crate::model::Snapshot;
+use crate::model::{Payload, SETTINGS_FILE, SUPPORTED_FILES, Snapshot};
 use crate::normalize::{NormalizationPolicy, materialize_local_files, normalize_local_files};
-use crate::plan::{Approvals, SyncPlan, plan_sync};
+use crate::plan::{Approvals, Resolutions, SyncPlan, plan_sync_with_resolutions};
 use crate::state::{
     LocalChanges, PersistedState, StateStore, TransactionJournal, compute_local_changes,
     now_rfc3339, read_config_files,
@@ -48,6 +48,7 @@ pub struct SyncEngine {
     state_store: StateStore,
     backend_id: String,
     policy: NormalizationPolicy,
+    enabled_files: BTreeSet<String>,
 }
 
 impl SyncEngine {
@@ -65,7 +66,21 @@ impl SyncEngine {
             state_store: StateStore::new(state_dir),
             backend_id: backend_id.into(),
             policy,
+            enabled_files: SUPPORTED_FILES
+                .iter()
+                .map(|name| (*name).to_owned())
+                .collect(),
         }
+    }
+
+    #[must_use]
+    pub fn with_enabled_files(mut self, enabled_files: impl IntoIterator<Item = String>) -> Self {
+        self.enabled_files = enabled_files
+            .into_iter()
+            .filter(|name| SUPPORTED_FILES.contains(&name.as_str()))
+            .collect();
+        self.enabled_files.insert(SETTINGS_FILE.to_owned());
+        self
     }
 
     #[must_use]
@@ -81,6 +96,21 @@ impl SyncEngine {
     /// failures, or a blocked recovery. Conflicts and confirmation requests
     /// are represented as successful reports with no writes applied.
     pub async fn sync(&self, approvals: &Approvals) -> Result<SyncReport> {
+        self.sync_with_resolutions(approvals, &Resolutions::default())
+            .await
+    }
+
+    /// Performs a sync transaction with explicit conflict resolutions.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same error conditions as [`Self::sync`].
+    pub async fn sync_with_resolutions(
+        &self,
+        approvals: &Approvals,
+        resolutions: &Resolutions,
+    ) -> Result<SyncReport> {
+        let _lock = self.state_store.acquire_lock()?;
         let mut state = self.load_state()?;
         let mut recovered_from_journal = false;
 
@@ -112,18 +142,28 @@ impl SyncEngine {
             });
         }
 
-        let base = state
-            .base
-            .as_ref()
-            .map(Snapshot::to_payload)
-            .unwrap_or_default();
-        let remote_payload = remote
+        let base = filter_payload(
+            &state
+                .base
+                .as_ref()
+                .map(Snapshot::to_payload)
+                .unwrap_or_default(),
+            &self.enabled_files,
+        );
+        let remote_payload_full = remote
             .as_ref()
             .map(|remote| remote.snapshot.to_payload())
             .unwrap_or_default();
+        let remote_payload = filter_payload(&remote_payload_full, &self.enabled_files);
         let current = read_config_files(&self.config_dir)?;
-        let local = normalize_local_files(&current, &self.policy)?;
-        let plan = plan_sync(&base, &local, &remote_payload, approvals);
+        let local_input: BTreeMap<String, String> = current
+            .iter()
+            .filter(|(name, _)| self.enabled_files.contains(*name))
+            .map(|(name, content)| (name.clone(), content.clone()))
+            .collect();
+        let local = normalize_local_files(&local_input, &self.policy)?;
+        let plan =
+            plan_sync_with_resolutions(&base, &local, &remote_payload, approvals, resolutions);
 
         if !plan.conflicts.is_empty() {
             return Ok(SyncReport {
@@ -146,12 +186,17 @@ impl SyncEngine {
             ));
         };
 
-        let remote_write_required = match (&remote, state.base.is_none()) {
-            (Some(remote), _) => remote.snapshot.to_payload() != merged,
-            (None, _) => !merged.is_empty(),
+        let target_payload = preserve_disabled_remote_files(
+            merged.clone(),
+            &remote_payload_full,
+            &self.enabled_files,
+        );
+        let remote_write_required = match &remote {
+            Some(remote) => remote.snapshot.to_payload() != target_payload,
+            None => !target_payload.is_empty(),
         };
 
-        if remote.is_none() && merged.is_empty() {
+        if remote.is_none() && target_payload.is_empty() {
             self.state_store.save(&state)?;
             return Ok(SyncReport {
                 status: SyncStatus::UpToDate { revision: None },
@@ -166,7 +211,7 @@ impl SyncEngine {
                 remote
                     .as_ref()
                     .map(|remote| remote.snapshot.revision.clone()),
-                &merged,
+                &target_payload,
             )?
         } else {
             remote
@@ -180,14 +225,19 @@ impl SyncEngine {
         let changes = if merged == local {
             LocalChanges::default()
         } else {
-            let target_files =
-                materialize_local_files(&target_snapshot.to_payload(), &current, &self.policy)?;
-            compute_local_changes(&current, &target_files)
+            let current_enabled: BTreeMap<String, String> = current
+                .iter()
+                .filter(|(name, _)| self.enabled_files.contains(*name))
+                .map(|(name, content)| (name.clone(), content.clone()))
+                .collect();
+            let target_files = materialize_local_files(&merged, &current, &self.policy)?;
+            compute_local_changes(&current_enabled, &target_files)
         };
 
         if !remote_write_required && changes.is_empty() {
             state.base = Some(target_snapshot.clone());
             state.remote_version = remote.as_ref().map(|remote| remote.version.0.clone());
+            state.last_sync_at = Some(now_rfc3339());
             state.journal = None;
             self.state_store.save(&state)?;
             return Ok(SyncReport {
@@ -205,6 +255,7 @@ impl SyncEngine {
             expected_remote_version: remote.as_ref().map(|remote| remote.version.0.clone()),
             write_files: changes.writes.keys().cloned().collect(),
             delete_files: changes.deletes.clone(),
+            materialize_files: self.enabled_files.iter().cloned().collect(),
             backup_dir,
             created_at: now_rfc3339(),
         };
@@ -242,6 +293,7 @@ impl SyncEngine {
 
         state.base = Some(final_snapshot.clone());
         state.remote_version = Some(final_version.0);
+        state.last_sync_at = Some(now_rfc3339());
         state.journal = None;
         self.state_store.save(&state)?;
 
@@ -299,12 +351,24 @@ impl SyncEngine {
             && remote.snapshot.revision == journal.target.revision
         {
             let current = read_config_files(&self.config_dir)?;
-            let target_files =
-                materialize_local_files(&journal.target.to_payload(), &current, &self.policy)?;
-            let changes = compute_local_changes(&current, &target_files);
+            let materialization_files = if journal.materialize_files.is_empty() {
+                self.enabled_files.clone()
+            } else {
+                journal.materialize_files.iter().cloned().collect()
+            };
+            let local_target =
+                payload_for_materialization(&journal.target.to_payload(), &materialization_files);
+            let current_enabled: BTreeMap<String, String> = current
+                .iter()
+                .filter(|(name, _)| materialization_files.contains(*name))
+                .map(|(name, content)| (name.clone(), content.clone()))
+                .collect();
+            let target_files = materialize_local_files(&local_target, &current, &self.policy)?;
+            let changes = compute_local_changes(&current_enabled, &target_files);
             changes.apply(&self.config_dir)?;
             state.base = Some(remote.snapshot.clone());
             state.remote_version = Some(remote.version.0.clone());
+            state.last_sync_at = Some(now_rfc3339());
             state.journal = None;
             self.state_store.save(state)?;
             return Ok(RecoveryOutcome::Recovered);
@@ -334,6 +398,46 @@ enum RecoveryOutcome {
     Recovered,
     SafeToRetry,
     Blocked(String),
+}
+
+fn filter_payload(payload: &Payload, enabled_files: &BTreeSet<String>) -> Payload {
+    Payload {
+        files: payload
+            .files
+            .iter()
+            .filter(|(name, _)| enabled_files.contains(*name))
+            .map(|(name, content)| (name.clone(), content.clone()))
+            .collect(),
+        extensions: payload.extensions.clone(),
+    }
+}
+
+fn preserve_disabled_remote_files(
+    mut merged: Payload,
+    remote: &Payload,
+    enabled_files: &BTreeSet<String>,
+) -> Payload {
+    for (name, content) in &remote.files {
+        if !enabled_files.contains(name) {
+            merged.files.insert(name.clone(), content.clone());
+        }
+    }
+    merged
+}
+
+fn payload_for_materialization(
+    payload: &Payload,
+    materialization_files: &BTreeSet<String>,
+) -> Payload {
+    Payload {
+        files: payload
+            .files
+            .iter()
+            .filter(|(name, _)| materialization_files.contains(*name))
+            .map(|(name, content)| (name.clone(), content.clone()))
+            .collect(),
+        extensions: payload.extensions.clone(),
+    }
 }
 
 fn verify_written_snapshot(expected: &Snapshot, written: &RemoteSnapshot) -> Result<()> {
@@ -581,6 +685,67 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn disabled_optional_files_are_not_uploaded_or_rewritten() {
+        let fixture = Fixture::new();
+        fixture.write_local(SETTINGS_FILE, &settings("A"));
+        fixture.write_local("keymap.json", r#"{"bindings":[1]}"#);
+        let engine = SyncEngine::new(
+            fixture.backend.clone(),
+            &fixture.config_dir,
+            &fixture.state_dir,
+            "memory:test",
+            NormalizationPolicy::default(),
+        )
+        .with_enabled_files([SETTINGS_FILE.to_owned()]);
+
+        engine.sync(&Approvals::default()).await.unwrap();
+        let remote = fixture.backend.snapshot().unwrap().unwrap();
+        assert!(!remote.snapshot.files.contains_key("keymap.json"));
+        assert_eq!(fixture.read_local("keymap.json"), r#"{"bindings":[1]}"#);
+
+        fixture.write_local("keymap.json", r#"{"bindings":[2]}"#);
+        engine.sync(&Approvals::default()).await.unwrap();
+        assert_eq!(fixture.backend.write_calls(), 1);
+        assert_eq!(fixture.read_local("keymap.json"), r#"{"bindings":[2]}"#);
+    }
+
+    #[tokio::test]
+    async fn disabled_remote_optional_files_are_preserved_on_enabled_push() {
+        let fixture = Fixture::new();
+        fixture.write_local(SETTINGS_FILE, &settings("A"));
+        fixture.write_local("keymap.json", r#"{"bindings":[1]}"#);
+        let full_engine = SyncEngine::new(
+            fixture.backend.clone(),
+            &fixture.config_dir,
+            &fixture.state_dir,
+            "memory:test",
+            NormalizationPolicy::default(),
+        );
+        full_engine.sync(&Approvals::default()).await.unwrap();
+
+        fixture.write_local(SETTINGS_FILE, &settings("B"));
+        let settings_only = SyncEngine::new(
+            fixture.backend.clone(),
+            &fixture.config_dir,
+            &fixture.state_dir,
+            "memory:test",
+            NormalizationPolicy::default(),
+        )
+        .with_enabled_files([SETTINGS_FILE.to_owned()]);
+        settings_only.sync(&Approvals::default()).await.unwrap();
+        let remote = fixture.backend.snapshot().unwrap().unwrap();
+        assert_eq!(
+            remote.snapshot.files["keymap.json"].content,
+            r#"{"bindings":[1]}"#
+        );
+        assert!(
+            remote.snapshot.files[SETTINGS_FILE]
+                .content
+                .contains("\"B\"")
+        );
+    }
+
+    #[tokio::test]
     async fn recovers_unfinished_local_apply() {
         let fixture = Fixture::new();
         fixture.write_local(SETTINGS_FILE, &settings("A"));
@@ -617,6 +782,7 @@ mod tests {
             expected_remote_version: Some("previous".to_owned()),
             write_files: vec![SETTINGS_FILE.to_owned()],
             delete_files: Vec::new(),
+            materialize_files: vec![SETTINGS_FILE.to_owned()],
             backup_dir: None,
             created_at: now_rfc3339(),
         });
