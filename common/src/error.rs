@@ -70,4 +70,18 @@ impl Error {
             source,
         }
     }
+
+    /// Returns true when the Zed settings file is absent, empty, or does not
+    /// contain the `lsp.settings-sync.initialization_options` block yet.
+    #[must_use]
+    pub fn is_missing_config(&self) -> bool {
+        match self {
+            Self::Io { source, .. } => source.kind() == std::io::ErrorKind::NotFound,
+            Self::Config(message) => {
+                message.contains("missing /lsp/settings-sync/initialization_options")
+                    || message == "Zed settings are empty"
+            }
+            _ => false,
+        }
+    }
 }

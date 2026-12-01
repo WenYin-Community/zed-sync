@@ -198,7 +198,7 @@ When building from source, install the repository as a dev extension instead:
 
 The settings UI is a **native Tauri window**, not a browser page or a URL bar. The default size is **880×680**, with a minimum of **700×520**; the window is resizable.
 
-A collapsible **Installation guide** appears at the top of the window. It walks through extension installation, binary placement, backend configuration, and the first synchronization, and it collapses automatically once a backend has been configured.
+A collapsible **Installation guide** is available at the top of the window and starts collapsed. It walks through extension installation, binary placement, backend configuration, and the first synchronization.
 
 Run the window from the binary package:
 
@@ -224,7 +224,7 @@ Alternatively, open Zed `settings.json` and use a Code Action:
 - `Settings Sync: Sync Now`
 - `Settings Sync: Show Status`
 
-When the LSP detects that synchronization is not configured, it also shows a **Configure / Later** prompt.
+When the LSP detects that synchronization is not configured, it offers a **Configure / Later** prompt. The settings window shows **Not configured** and keeps the underlying missing-configuration error internal instead of exposing the raw JSON pointer.
 
 The settings window supports:
 
@@ -238,7 +238,7 @@ The settings window supports:
 - Importing local extensions and editing the desired extension list.
 - Sync status, conflict choices, deletion confirmation, and new-extension confirmation.
 - Listing and restoring local transaction backups; current files are backed up before restore.
-- A localized, collapsible installation guide for the first-run workflow.
+- A localized installation guide that starts collapsed for the first-run workflow.
 
 ### Native settings.json
 

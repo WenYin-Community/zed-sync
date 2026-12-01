@@ -73,30 +73,32 @@ impl Runtime {
                     self.synchronize(false).await;
                 }
             }
-            Err(_) => {
-                let actions = vec![
-                    MessageActionItem {
-                        title: "Configure".to_owned(),
-                        properties: Default::default(),
-                    },
-                    MessageActionItem {
-                        title: "Later".to_owned(),
-                        properties: Default::default(),
-                    },
-                ];
-                if let Ok(Some(action)) = self
-                    .client
-                    .show_message_request(
-                        MessageType::INFO,
-                        "Settings Sync is not configured yet.",
-                        Some(actions),
-                    )
-                    .await
-                    && action.title == "Configure"
-                {
-                    self.open_config().await;
-                }
-            }
+            Err(_) => self.prompt_not_configured().await,
+        }
+    }
+
+    async fn prompt_not_configured(&self) {
+        let actions = vec![
+            MessageActionItem {
+                title: "Configure".to_owned(),
+                properties: Default::default(),
+            },
+            MessageActionItem {
+                title: "Later".to_owned(),
+                properties: Default::default(),
+            },
+        ];
+        if let Ok(Some(action)) = self
+            .client
+            .show_message_request(
+                MessageType::INFO,
+                "Settings Sync is not configured yet.",
+                Some(actions),
+            )
+            .await
+            && action.title == "Configure"
+        {
+            self.open_config().await;
         }
     }
 
@@ -111,6 +113,13 @@ impl Runtime {
             }
             Err(error) => {
                 self.consecutive_failures.fetch_add(1, Ordering::Relaxed);
+                if error
+                    .downcast_ref::<common::Error>()
+                    .is_some_and(common::Error::is_missing_config)
+                {
+                    self.prompt_not_configured().await;
+                    return;
+                }
                 self.handle_error(&error.to_string(), manual).await;
             }
         }
@@ -193,7 +202,15 @@ impl Runtime {
     }
 
     async fn handle_error(&self, message: &str, manual: bool) {
-        if !manual && message.contains("missing lsp.settings-sync") {
+        if message.contains("missing /lsp/settings-sync/initialization_options") {
+            if manual {
+                self.client
+                    .show_message(
+                        MessageType::INFO,
+                        "Settings Sync is not configured yet. Open the configuration window to set up a backend.",
+                    )
+                    .await;
+            }
             return;
         }
         let changed = {

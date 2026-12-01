@@ -409,6 +409,7 @@ async fn api_get_config(
         }))),
         Err(error) => Ok(Json(json!({
             "configured": false,
+            "needs_setup": error.is_missing_config(),
             "error": error.to_string(),
         }))),
     }
@@ -885,6 +886,17 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(authenticated.status(), StatusCode::OK);
+
+        let config = client
+            .get(format!("{base}api/config"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(config.status(), StatusCode::OK);
+        let config: serde_json::Value = config.json().await.unwrap();
+        assert_eq!(config["configured"], false);
+        assert_eq!(config["needs_setup"], true);
         server.abort();
     }
 }
