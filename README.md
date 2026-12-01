@@ -188,6 +188,8 @@ The extension is not yet in the official Zed extension marketplace. Install it a
 
 The settings UI is a **native Tauri window**, not a browser page or a URL bar. The default size is **880×680**, with a minimum of **700×520**; the window is resizable.
 
+A collapsible **Installation guide** appears at the top of the window. It walks through extension installation, binary placement, backend configuration, and the first synchronization, and it collapses automatically once a backend has been configured.
+
 Run the window from the binary package:
 
 ```bash
@@ -226,6 +228,7 @@ The settings window supports:
 - Importing local extensions and editing the desired extension list.
 - Sync status, conflict choices, deletion confirmation, and new-extension confirmation.
 - Listing and restoring local transaction backups; current files are backed up before restore.
+- A localized, collapsible installation guide for the first-run workflow.
 
 ### Native settings.json
 

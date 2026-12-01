@@ -31,6 +31,7 @@ const backupsList = $("backupsList");
 const backupsMessage = $("backupsMessage");
 const configMessage = $("configMessage");
 const localeSelect = $("localeSelect");
+const setupGuide = $("setupGuide");
 
 function format(template, params = {}) {
   return template.replace(/\{(\w+)\}/g, (_, key) =>
@@ -179,8 +180,10 @@ async function loadConfig() {
     const payload = await api("/api/config");
     if (payload.configured) {
       configToForm(payload.config);
+      setupGuide.open = false;
       showMessage(configMessage, t("config.configured"), "ok");
     } else {
+      setupGuide.open = true;
       showMessage(configMessage, payload.error || t("config.notConfigured"), "error");
     }
   } catch (error) {

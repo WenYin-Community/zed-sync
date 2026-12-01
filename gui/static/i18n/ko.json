@@ -78,5 +78,15 @@
   "backup.restore": "복원",
   "backup.confirm": "백업 {id}을(를) 복원할까요? 현재 파일은 먼저 백업됩니다.",
   "backup.restored": "복원됨: {files}. 동기화를 실행하여 조정하세요.",
-  "backup.loadFailed": "백업을 불러올 수 없습니다"
+  "backup.loadFailed": "백업을 불러올 수 없습니다",
+  "setup.title": "설치 안내",
+  "setup.intro": "확장 기능을 설치하고 두 바이너리를 같은 디렉터리에 둔 뒤 백엔드를 구성하고 첫 동기화를 실행하세요.",
+  "setup.step1.title": "Zed 확장 기능 설치",
+  "setup.step1.body": "Zed 명령 팔레트에서 다음 명령을 실행하세요. 이 확장 기능은 아직 공식 마켓플레이스에 없으므로 먼저 저장소를 복제하거나 다운로드하세요.",
+  "setup.step2.title": "두 바이너리를 같은 위치에 유지",
+  "setup.step2.body": "릴리스 설치 프로그램은 두 바이너리를 같은 PATH 디렉터리에 배치합니다. 수동으로 설치할 때는 zed-settings-sync-lsp와 zed-settings-sync-window를 함께 두어야 합니다.",
+  "setup.step3.title": "백엔드 구성",
+  "setup.step3.body": "아래에서 GitHub Gist 또는 WebDAV를 선택하고 주소와 자격 증명을 입력한 뒤 구성을 저장하고 연결을 테스트하세요.",
+  "setup.step4.title": "첫 동기화 실행",
+  "setup.step4.body": "‘지금 동기화’를 클릭하세요. 승인하기 전에 충돌, 삭제 항목, 원격에서 새로 추가된 확장 기능을 확인하세요."
 }

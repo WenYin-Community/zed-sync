@@ -78,5 +78,15 @@
   "backup.restore": "Restore",
   "backup.confirm": "Restore backup {id}? Current files will be backed up first.",
   "backup.restored": "Restored: {files}. Run synchronization to reconcile.",
-  "backup.loadFailed": "Could not load backups"
+  "backup.loadFailed": "Could not load backups",
+  "setup.title": "Installation guide",
+  "setup.intro": "Install the extension, keep both binaries together, configure a backend, then run the first synchronization.",
+  "setup.step1.title": "Install the Zed extension",
+  "setup.step1.body": "Run the following commands from Zed's command palette. The extension is not yet in the official marketplace, so clone or download this repository first.",
+  "setup.step2.title": "Keep both binaries together",
+  "setup.step2.body": "The release installer places both binaries in the same PATH directory. If installing manually, keep zed-settings-sync-lsp and zed-settings-sync-window together.",
+  "setup.step3.title": "Configure a backend",
+  "setup.step3.body": "Choose GitHub Gist or WebDAV below, enter the endpoint and credential, then save the configuration and test the connection.",
+  "setup.step4.title": "Run the first synchronization",
+  "setup.step4.body": "Click Sync now. Review conflicts, deletions, and newly added extensions before approving them."
 }

@@ -78,5 +78,15 @@
   "backup.restore": "恢复",
   "backup.confirm": "恢复备份 {id}？当前文件会先自动备份。",
   "backup.restored": "已恢复：{files}。请重新同步以完成对齐。",
-  "backup.loadFailed": "无法加载备份"
+  "backup.loadFailed": "无法加载备份",
+  "setup.title": "安装指导",
+  "setup.intro": "安装扩展、确保两个二进制位于同一目录、配置后端，然后执行首次同步。",
+  "setup.step1.title": "安装 Zed 扩展",
+  "setup.step1.body": "在 Zed 命令面板执行以下命令。扩展尚未进入官方扩展市场，请先克隆或下载本仓库。",
+  "setup.step2.title": "保持两个二进制在同一目录",
+  "setup.step2.body": "发布安装脚本会把两个二进制放入同一个 PATH 目录。手动安装时，必须将 zed-settings-sync-lsp 和 zed-settings-sync-window 放在一起。",
+  "setup.step3.title": "配置同步后端",
+  "setup.step3.body": "在下方选择 GitHub Gist 或 WebDAV，填写地址和凭据，保存配置并测试连接。",
+  "setup.step4.title": "执行首次同步",
+  "setup.step4.body": "点击“立即同步”。批准前请检查冲突、删除项和远端新增扩展。"
 }

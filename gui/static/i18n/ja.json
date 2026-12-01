@@ -78,5 +78,15 @@
   "backup.restore": "復元",
   "backup.confirm": "バックアップ {id} を復元しますか？現在のファイルは先にバックアップされます。",
   "backup.restored": "復元しました：{files}。同期を実行して調整してください。",
-  "backup.loadFailed": "バックアップを読み込めませんでした"
+  "backup.loadFailed": "バックアップを読み込めませんでした",
+  "setup.title": "インストールガイド",
+  "setup.intro": "拡張機能をインストールし、2 つのバイナリを同じディレクトリに置き、バックエンドを設定してから初回同期を実行します。",
+  "setup.step1.title": "Zed 拡張機能をインストール",
+  "setup.step1.body": "Zed のコマンドパレットで次のコマンドを実行します。この拡張機能はまだ公式マーケットプレイスにないため、先にリポジトリを複製またはダウンロードしてください。",
+  "setup.step2.title": "2 つのバイナリを同じ場所に置く",
+  "setup.step2.body": "リリースのインストーラーは両方のバイナリを同じ PATH ディレクトリに配置します。手動でインストールする場合は、zed-settings-sync-lsp と zed-settings-sync-window を同じ場所に置いてください。",
+  "setup.step3.title": "バックエンドを設定",
+  "setup.step3.body": "下の GitHub Gist または WebDAV を選択し、接続先と認証情報を入力して設定を保存し、接続をテストします。",
+  "setup.step4.title": "初回同期を実行",
+  "setup.step4.body": "「今すぐ同期」をクリックします。承認する前に、競合、削除、リモートで追加された拡張機能を確認してください。"
 }

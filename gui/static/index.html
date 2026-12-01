@@ -28,6 +28,39 @@
   </header>
 
   <main>
+    <section class="card setup-card">
+      <details id="setupGuide" class="setup-guide" open>
+        <summary data-i18n="setup.title">Installation guide</summary>
+        <p class="muted setup-intro" data-i18n="setup.intro">Install the extension, keep both binaries together, configure a backend, then run the first synchronization.</p>
+        <ol class="setup-steps">
+          <li>
+            <strong data-i18n="setup.step1.title">Install the Zed extension</strong>
+            <p data-i18n="setup.step1.body">Run the following commands from Zed's command palette. The extension is not yet in the official marketplace, so clone or download this repository first.</p>
+            <div class="setup-commands">
+              <code>zed: install dev extension</code>
+              <code>workspace: reload</code>
+            </div>
+          </li>
+          <li>
+            <strong data-i18n="setup.step2.title">Keep both binaries together</strong>
+            <p data-i18n="setup.step2.body">The release installer places both binaries in the same PATH directory. If installing manually, keep zed-settings-sync-lsp and zed-settings-sync-window together.</p>
+            <div class="setup-commands">
+              <code>zed-settings-sync-lsp</code>
+              <code>zed-settings-sync-window</code>
+            </div>
+          </li>
+          <li>
+            <strong data-i18n="setup.step3.title">Configure a backend</strong>
+            <p data-i18n="setup.step3.body">Choose GitHub Gist or WebDAV below, enter the endpoint and credential, then save the configuration and test the connection.</p>
+          </li>
+          <li>
+            <strong data-i18n="setup.step4.title">Run the first synchronization</strong>
+            <p data-i18n="setup.step4.body">Click Sync now. Review conflicts, deletions, and newly added extensions before approving them.</p>
+          </li>
+        </ol>
+      </details>
+    </section>
+
     <section class="card" aria-labelledby="backendTitle">
       <div class="section-heading">
         <h2 id="backendTitle" data-i18n="backend.title">Backend connection</h2>

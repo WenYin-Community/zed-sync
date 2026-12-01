@@ -85,6 +85,34 @@ main {
   margin-bottom: 18px;
 }
 
+.setup-card { padding-top: 16px; }
+.setup-guide summary {
+  cursor: pointer;
+  font-size: 18px;
+  font-weight: 650;
+  list-style-position: inside;
+}
+.setup-guide summary::marker { color: var(--accent); }
+.setup-intro { margin: 10px 0 14px; max-width: 760px; }
+.setup-steps {
+  margin: 0;
+  padding-left: 22px;
+  display: grid;
+  gap: 15px;
+}
+.setup-steps li { padding-left: 4px; }
+.setup-steps strong { display: block; margin-bottom: 4px; }
+.setup-steps p { color: var(--muted); font-size: 13px; line-height: 1.55; margin-bottom: 7px; }
+.setup-commands { display: flex; flex-wrap: wrap; gap: 7px; }
+.setup-commands code {
+  background: #0d0f13;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 7px;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+
 label {
   display: grid;
   gap: 7px;
