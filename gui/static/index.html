@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zed Settings Sync</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Zed Settings Sync</h1>
+      <p class="muted" data-i18n="app.subtitle">Local settings and extension sync</p>
+    </div>
+    <div class="topbar-actions">
+      <label class="locale-picker">
+        <span class="sr-only" data-i18n="language.label">Language</span>
+        <select id="localeSelect" aria-label="Language" data-i18n-aria-label="language.label">
+          <option value="en">English</option>
+          <option value="zh-CN">简体中文</option>
+          <option value="zh-TW">繁體中文</option>
+          <option value="ja">日本語</option>
+          <option value="ko">한국어</option>
+        </select>
+      </label>
+      <span id="connectionBadge" class="badge" data-i18n="status.notConnected">Not connected</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="card" aria-labelledby="backendTitle">
+      <div class="section-heading">
+        <h2 id="backendTitle" data-i18n="backend.title">Backend connection</h2>
+        <button id="checkButton" class="secondary" type="button" data-i18n="backend.testConnection">Test connection</button>
+      </div>
+
+      <form id="configForm">
+        <label>
+          <span data-i18n="backend.type">Backend type</span>
+          <select id="backendKind" name="backendKind">
+            <option value="gist">GitHub Gist</option>
+            <option value="webdav">WebDAV</option>
+          </select>
+        </label>
+
+        <div id="gistFields" class="field-group">
+          <label>
+            <span data-i18n="backend.gistId">Gist ID</span>
+            <input id="gistId" autocomplete="off" placeholder="Gist ID">
+          </label>
+          <div class="actions">
+            <button id="createGist" class="secondary" type="button" data-i18n="backend.createGist">Create new Secret Gist</button>
+          </div>
+        </div>
+
+        <div id="webdavFields" class="field-group hidden">
+          <label>
+            <span data-i18n="backend.webdavUrl">WebDAV collection URL</span>
+            <input id="webdavUrl" autocomplete="off" placeholder="https://dav.example.com/zed-sync/">
+          </label>
+          <label>
+            <span data-i18n="backend.webdavUsername">Username (leave empty for Bearer token)</span>
+            <input id="webdavUsername" autocomplete="username">
+          </label>
+          <div class="actions">
+            <button id="ensureCollection" class="secondary" type="button" data-i18n="backend.ensureCollection">Create remote collection</button>
+          </div>
+        </div>
+
+        <div class="grid-two">
+          <label>
+            <span data-i18n="backend.credentialSlot">Credential slot</span>
+            <input id="credentialId" value="default" autocomplete="off">
+          </label>
+          <label>
+            <span data-i18n="backend.secret">Token / password</span>
+            <input id="secret" type="password" autocomplete="new-password"
+              placeholder="Leave empty to keep the existing credential"
+              data-i18n-placeholder="backend.secretPlaceholder">
+          </label>
+        </div>
+
+        <label>
+          <span data-i18n="backend.localOnlyPaths">Local-only JSON Pointers (one per line)</span>
+          <textarea id="localOnlyPaths" rows="3" placeholder="/proxy"
+            data-i18n-placeholder="backend.localOnlyPlaceholder"></textarea>
+        </label>
+
+        <fieldset class="scope-group">
+          <legend data-i18n="scope.title">Sync scope</legend>
+          <label class="check-row">
+            <input id="syncAuto" type="checkbox" checked>
+            <span data-i18n="scope.auto">Automatic sync</span>
+          </label>
+          <label class="inline-field">
+            <span data-i18n="scope.interval">Interval (seconds)</span>
+            <input id="syncInterval" type="number" min="30" max="86400" step="30" value="300">
+          </label>
+          <label class="check-row">
+            <input id="syncSettings" type="checkbox" checked disabled>
+            <span data-i18n="scope.settings">settings.json (required)</span>
+          </label>
+          <label class="check-row">
+            <input id="syncExtensions" type="checkbox" checked disabled>
+            <span data-i18n="scope.extensions">Extension list (required)</span>
+          </label>
+          <label class="check-row">
+            <input id="syncKeymap" type="checkbox">
+            <span data-i18n="scope.keymap">keymap.json</span>
+          </label>
+          <label class="check-row">
+            <input id="syncTasks" type="checkbox">
+            <span data-i18n="scope.tasks">tasks.json</span>
+          </label>
+          <label class="check-row">
+            <input id="syncDebug" type="checkbox">
+            <span data-i18n="scope.debug">debug.json</span>
+          </label>
+        </fieldset>
+
+        <div class="actions">
+          <button type="submit" data-i18n="config.save">Save configuration</button>
+          <span id="configMessage" class="message"></span>
+        </div>
+      </form>
+    </section>
+
+    <section class="card" aria-labelledby="syncTitle">
+      <div class="section-heading">
+        <h2 id="syncTitle" data-i18n="sync.title">Synchronization</h2>
+        <button id="syncButton" type="button" data-i18n="sync.now">Sync now</button>
+      </div>
+      <pre id="statusOutput" class="output" data-i18n="config.loadingStatus">Loading status…</pre>
+      <div id="confirmations" class="confirmations hidden">
+        <h3 data-i18n="confirm.title">Confirmation required</h3>
+        <div id="confirmationList"></div>
+        <div class="actions">
+          <button id="applyConfirmations" type="button" data-i18n="confirm.approveSelected">Approve selected and sync</button>
+        </div>
+      </div>
+      <div id="conflictResolution" class="confirmations hidden">
+        <h3 data-i18n="conflict.title">Conflict resolution</h3>
+        <p class="muted" data-i18n="conflict.description">Choose one side for each solvable divergence. Deleted core settings require manual recovery.</p>
+        <div id="conflictList"></div>
+        <div class="actions">
+          <button id="applyResolutions" type="button" data-i18n="conflict.apply">Apply choices and sync</button>
+        </div>
+      </div>
+      <pre id="syncOutput" class="output hidden"></pre>
+    </section>
+
+    <section class="card" aria-labelledby="extensionsTitle">
+      <div class="section-heading">
+        <h2 id="extensionsTitle" data-i18n="extensions.title">Extension list</h2>
+        <div class="actions">
+          <button id="adoptExtensions" class="secondary" type="button" data-i18n="extensions.import">Import from this machine</button>
+          <button id="saveExtensions" type="button" data-i18n="extensions.save">Save list</button>
+        </div>
+      </div>
+      <p class="muted" data-i18n="extensions.description">Only extension IDs and auto-install flags are synchronized. Extension binaries are not copied.</p>
+      <div id="extensionsList" class="extension-list"></div>
+      <p id="extensionsMessage" class="message"></p>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

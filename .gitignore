@@ -1,4 +1,5 @@
 /target
+/settings-window/gen/
 **/*.rs.bk
 *.log
 .env

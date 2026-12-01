@@ -1,7 +1,9 @@
 pub mod backend;
 pub mod config;
+pub mod credentials;
 pub mod engine;
 pub mod error;
+pub mod extensions;
 pub mod model;
 pub mod normalize;
 pub mod plan;
@@ -11,7 +13,7 @@ pub use backend::{
     BackendCapabilities, BackendError, MemoryBackend, RemoteSnapshot, RemoteVersion, SyncBackend,
     validate_remote,
 };
-pub use config::{BackendConfig, SyncConfig, default_state_dir, zed_config_dir};
+pub use config::{BackendConfig, SyncConfig, default_state_dir, zed_config_dir, zed_data_dir};
 pub use engine::{SyncEngine, SyncReport, SyncStatus};
 pub use error::{Error, Result};
 pub use model::{
@@ -23,9 +25,9 @@ pub use normalize::{
 };
 pub use plan::{
     Approvals, ChangeSource, Confirmation, ConfirmationKind, Conflict, ConflictKind, ItemDecision,
-    LogicalItem, MergeAction, SyncPlan, plan_sync,
+    LogicalItem, MergeAction, Resolutions, SyncPlan, plan_sync, plan_sync_with_resolutions,
 };
 pub use state::{
-    LocalChanges, PersistedState, StateStore, TransactionJournal, compute_local_changes,
+    LocalChanges, PersistedState, StateLock, StateStore, TransactionJournal, compute_local_changes,
     read_config_files,
 };

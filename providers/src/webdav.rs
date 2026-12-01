@@ -270,7 +270,10 @@ mod tests {
     use std::collections::BTreeMap;
     use std::sync::{Arc, Mutex};
 
-    use common::model::Payload;
+    use common::engine::SyncEngine;
+    use common::model::{Payload, SETTINGS_FILE};
+    use common::normalize::NormalizationPolicy;
+    use common::plan::Approvals;
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     use tokio::net::TcpListener;
 
@@ -513,6 +516,64 @@ mod tests {
             backend.read().await.unwrap_err(),
             BackendError::Unauthorized
         ));
+    }
+
+    #[tokio::test]
+    async fn full_engine_sync_between_two_devices_over_webdav() {
+        let server = TestServer::start(false, true).await;
+        let backend = Arc::new(
+            WebDavBackend::new(
+                &server.url,
+                WebDavAuth::Basic {
+                    username: "user".to_owned(),
+                    password: "secret".to_owned(),
+                },
+            )
+            .unwrap(),
+        );
+        let temp = tempfile::tempdir().unwrap();
+        let device_a = temp.path().join("device-a");
+        let device_b = temp.path().join("device-b");
+        std::fs::create_dir_all(&device_a).unwrap();
+        std::fs::create_dir_all(&device_b).unwrap();
+        std::fs::write(
+            device_a.join(SETTINGS_FILE),
+            "{\n  // preserved\n  \"theme\": \"One Dark\",\n  \"auto_install_extensions\": {\"csharp\": true}\n}\n",
+        )
+        .unwrap();
+
+        let engine_a = SyncEngine::new(
+            backend.clone(),
+            &device_a,
+            temp.path().join("state-a"),
+            "webdav:test",
+            NormalizationPolicy::default(),
+        );
+        let report = engine_a.sync(&Approvals::default()).await.unwrap();
+        assert!(matches!(
+            report.status,
+            common::engine::SyncStatus::Updated {
+                wrote_remote: true,
+                ..
+            }
+        ));
+
+        let engine_b = SyncEngine::new(
+            backend,
+            &device_b,
+            temp.path().join("state-b"),
+            "webdav:test",
+            NormalizationPolicy::default(),
+        );
+        let approvals = Approvals {
+            remote_extensions: ["csharp".to_owned()].into(),
+            ..Approvals::default()
+        };
+        engine_b.sync(&approvals).await.unwrap();
+        let pulled = std::fs::read_to_string(device_b.join(SETTINGS_FILE)).unwrap();
+        assert!(pulled.contains("One Dark"));
+        assert!(pulled.contains("// preserved"));
+        assert!(pulled.contains("\"csharp\": true"));
     }
 
     #[tokio::test]

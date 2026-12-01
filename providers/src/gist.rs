@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use common::backend::{
     BackendCapabilities, BackendError, RemoteSnapshot, RemoteVersion, SyncBackend, validate_remote,
 };
-use common::model::Snapshot;
+use common::model::{MAX_FILE_BYTES, SUPPORTED_FILES, Snapshot};
 use octocrab::models::gists::{Gist, GistFile};
 use octocrab::{Error as OctocrabError, GitHubError};
 
@@ -69,6 +69,34 @@ impl GistBackend {
         let snapshot = Snapshot::from_json_bytes(bytes)
             .map_err(|error| BackendError::InvalidPayload(error.to_string()))?;
         validate_remote(snapshot, file_version(&content, file.size)).map(Some)
+    }
+
+    /// Reads supported JSONC files from the legacy per-file Gist layout.
+    ///
+    /// The `zed-settings-sync.json` snapshot and unrelated files are ignored.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the Gist cannot be read, a truncated file cannot be
+    /// fetched through its raw URL, or a file exceeds the supported limit.
+    pub async fn fetch_legacy_files(
+        &self,
+    ) -> Result<std::collections::BTreeMap<String, String>, BackendError> {
+        let gist = self.get_gist().await?;
+        let mut files = std::collections::BTreeMap::new();
+        for (name, file) in &gist.files {
+            if !SUPPORTED_FILES.contains(&name.as_str()) {
+                continue;
+            }
+            let content = self.file_content(file).await?;
+            if content.len() > MAX_FILE_BYTES {
+                return Err(BackendError::InvalidPayload(format!(
+                    "legacy file {name} exceeds the size limit"
+                )));
+            }
+            files.insert(name.clone(), content);
+        }
+        Ok(files)
     }
 
     async fn file_content(&self, file: &GistFile) -> Result<String, BackendError> {
