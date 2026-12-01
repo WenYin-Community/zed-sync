@@ -1,112 +1,181 @@
 # Zed Settings Sync
 
-Zed 用户设置与扩展期望清单的双向同步客户端，支持 GitHub Gist 和 WebDAV。
+**English** | [简体中文](README.zh-CN.md)
 
-同步核心是 Rust 实现，提供：
+A bidirectional synchronization client for Zed user settings and the desired extension list, with GitHub Gist and WebDAV backends.
 
-- Zed 扩展 / LSP：编辑器内操作、后台自动同步、通知。
-- Tauri 原生设置窗口：后端配置、凭据、同步范围、扩展清单、冲突处理。
-- CLI：自动化、诊断、迁移和灾难恢复。
+The sync core is written in Rust and provides:
 
-设计与评审文档：
+- A Zed extension / LSP for editor actions, background synchronization, and notifications.
+- A native Tauri settings window for backend configuration, credentials, sync scope, extension management, and conflict handling.
+- A CLI for automation, diagnostics, migration, and disaster recovery.
 
-- [最终实施方案](ZED_SETTINGS_SYNC_IMPLEMENTATION_PLAN.md)
-- [设计评审稿](ZED_SETTINGS_SYNC_DESIGN.md)
+Design documents:
 
-## 功能
+- [Final implementation plan](ZED_SETTINGS_SYNC_IMPLEMENTATION_PLAN.md)
+- [Design review draft](ZED_SETTINGS_SYNC_DESIGN.md)
 
-- 单一版本化快照，设置和扩展清单始终作为一致版本提交。
-- JSONC 原文同步，保留无关注释和格式。
-- 秘密字段、本机控制配置和本机专属 JSON Pointer 不上传。
-- 扩展只同步 `auto_install_extensions` ID 清单，不复制 WASM、语言服务器或 Node 依赖。
-- 三方比较：仅本地变化、仅远端变化、双方同改、真实冲突。
-- 冲突不静默覆盖；可在设置窗口明确选择本机或远端版本。
-- 可选文件删除和远端新增扩展必须确认。
-- 核心 `settings.json` 删除默认不传播。
-- 本地覆盖前备份，原子写入，跨进程锁。
-- 持久化 base、事务日志和恢复状态；远端写入后本地中断可自动恢复。
-- Gist 与 WebDAV 使用同一同步协议。
-- WebDAV 优先 ETag 条件写入；无 ETag 时明确降级。
-- 系统钥匙串保存 Token / 密码。
-- 旧版逐文件 Gist 显式迁移。
+## Features
 
-## 安装
+- One versioned snapshot keeps settings and extension state consistent.
+- JSONC is synchronized as text, preserving unrelated comments and formatting.
+- Secret fields, local control configuration, and machine-only JSON Pointers are never uploaded.
+- Extensions are synchronized as an `auto_install_extensions` ID list; WASM, language servers, and Node dependencies are not copied.
+- Three-way comparison: local-only changes, remote-only changes, identical changes, and real conflicts.
+- Conflicts are never silently overwritten. Choose the local or remote version in the settings window.
+- Optional-file deletions and newly added remote extensions require confirmation.
+- Deleting `settings.json` locally is not propagated by default.
+- Backups before local overwrite, atomic writes, and cross-process locking.
+- Persistent base state, transaction journal, and recovery after an interrupted local write.
+- Gist and WebDAV use the same synchronization protocol.
+- WebDAV prefers ETag conditional writes and explicitly reports degraded mode when ETags are unavailable.
+- Tokens and passwords are stored in the operating-system keyring.
+- Explicit migration from the legacy per-file Gist layout.
 
-### 1. 构建并安装 LSP 与原生设置窗口
+## Installation
+
+### Option A: Prebuilt binary package (recommended)
+
+Download the asset matching your system from [Releases](https://github.com/WenYin-Community/zed-sync/releases):
+
+| System | Architecture | Asset |
+|---|---|---|
+| Linux | x86_64 | `zed-settings-sync-lsp-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux | aarch64 | `zed-settings-sync-lsp-aarch64-unknown-linux-gnu.tar.gz` |
+| macOS | Intel | `zed-settings-sync-lsp-x86_64-apple-darwin.tar.gz` |
+| macOS | Apple Silicon | `zed-settings-sync-lsp-aarch64-apple-darwin.tar.gz` |
+| Windows | x86_64 | `zed-settings-sync-lsp-x86_64-pc-windows-msvc.zip` |
+| Windows | ARM64 | `zed-settings-sync-lsp-aarch64-pc-windows-msvc.zip` |
+
+Every archive contains both binaries:
+
+```text
+zed-settings-sync-lsp
+zed-settings-sync-window
+```
+
+On Windows the files have an `.exe` suffix. **Both binaries must remain in the same directory** because the LSP locates the settings window next to itself.
+
+#### Linux / macOS
+
+```bash
+tar -xzf zed-settings-sync-lsp-<target>.tar.gz
+mkdir -p ~/.local/bin
+cp zed-settings-sync-lsp zed-settings-sync-window ~/.local/bin/
+chmod +x ~/.local/bin/zed-settings-sync-lsp ~/.local/bin/zed-settings-sync-window
+```
+
+Make sure `~/.local/bin` is on `PATH`, then start the native settings window:
+
+```bash
+zed-settings-sync-window
+```
+
+The Linux runtime requires WebKitGTK 4.1, GTK 3, libsoup3, and libdbus. Most desktop installations already provide them.
+
+The macOS binaries are unsigned. If Gatekeeper blocks the first launch, allow the application manually under **System Settings → Privacy & Security**.
+
+#### Windows
+
+```powershell
+Expand-Archive zed-settings-sync-lsp-<target>.zip -DestinationPath $env:TEMP\zed-sync -Force
+New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\ZedSettingsSync" | Out-Null
+Copy-Item "$env:TEMP\zed-sync\zed-settings-sync-lsp.exe" "$env:LOCALAPPDATA\ZedSettingsSync\"
+Copy-Item "$env:TEMP\zed-sync\zed-settings-sync-window.exe" "$env:LOCALAPPDATA\ZedSettingsSync\"
+```
+
+Add `%LOCALAPPDATA%\ZedSettingsSync` to the user `PATH`, reopen the terminal, and run:
+
+```powershell
+zed-settings-sync-window.exe
+```
+
+Windows 10/11 normally includes the WebView2 Runtime. If it is missing, install Microsoft Edge WebView2 Runtime first.
+
+#### Automatic download
+
+After installing the Zed extension, it can also download the LSP and settings window from the latest GitHub Release automatically. The manual binary package is intended for offline environments, pinned versions, or users who prefer to manage `PATH` themselves.
+
+The prebuilt archives do **not** include the CLI. Use Option B if you need the CLI.
+
+### Option B: Build from source
 
 ```bash
 cargo install --path lsp
 cargo install --path settings-window
+cargo install --path cli
 ```
 
-确保 `~/.cargo/bin` 在 `PATH` 中。扩展会优先使用 PATH 中的二进制。
+Make sure `~/.cargo/bin` is on `PATH`. The extension prefers binaries found on `PATH`.
 
-Tauri 设置窗口在 Linux 构建时需要：
+Building the Tauri settings window on Linux requires:
 
 ```bash
 sudo dnf install webkit2gtk4.1-devel gtk3-devel librsvg2-devel
 ```
 
-Ubuntu/Debian 对应包：
+On Ubuntu/Debian:
 
 ```bash
 sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev
 ```
 
-运行环境需要 WebKitGTK 4.1 和 GTK 3；常规桌面安装自带。
+### Install the Zed extension
 
-### 2. 安装 Zed 扩展
+The extension is not yet in the official Zed extension marketplace. Install it as a dev extension:
 
-当前尚未进入 Zed 官方扩展市场。使用 Zed 的 dev extension 安装流程：
+1. Open the command palette and run `zed: install dev extension`.
+2. Select the repository root.
+3. Run `workspace: reload`.
 
-1. 打开命令面板，执行 `zed: install dev extension`。
-2. 选择本仓库根目录。
-3. 执行 `workspace: reload`。
+## First-time setup
 
-已发布 GitHub Release 时，扩展也会自动下载当前平台的资产；每个资产同时包含 LSP 和 Tauri 设置窗口。源码开发环境优先使用 PATH 或扩展工作目录中的本地二进制。
+### Native settings window
 
-## 首次配置
+The settings UI is a **native Tauri window**, not a browser page or a URL bar. The default size is **880×680**, with a minimum of **700×520**; the window is resizable.
 
-### 原生设置窗口
+Run the window from the binary package:
 
-设置界面是 **Tauri 原生窗口**，不是浏览器页面或带地址栏的网页。默认窗口为 **880×680**，最小 **700×520**，可正常缩放。
+```bash
+zed-settings-sync-window
+```
 
-开发模式直接运行：
+Development mode:
 
 ```bash
 cargo run -p zed-settings-sync-window
 ```
 
-已安装时：
+With the CLI installed:
 
 ```bash
 zed-settings-sync ui
 ```
 
-或打开 Zed `settings.json`，通过 Code Action 选择：
+Alternatively, open Zed `settings.json` and use a Code Action:
 
 - `Settings Sync: Open Configuration`
 - `Settings Sync: Sync Now`
 - `Settings Sync: Show Status`
 
-LSP 检测到尚未配置时，也会显示“Configure / Later”提示。
+When the LSP detects that synchronization is not configured, it also shows a **Configure / Later** prompt.
 
-设置窗口支持：
+The settings window supports:
 
-- English 基准界面、简体中文、繁體中文、日本語、한국어。
-- 自动跟随系统 WebView 语言；选择结果保存在本机。
-- Gist 或 WebDAV 后端选择与连接测试。
-- 创建新的 Secret Gist。
-- 创建 WebDAV 集合。
-- 保存 Token / 密码到系统钥匙串。
-- 自动同步开关、轮询间隔和可选文件范围。
-- 本机扩展导入和扩展清单编辑。
-- 同步状态、冲突选择、删除和新扩展确认。
-- 本机事务备份列表与恢复；恢复前自动备份当前文件。
+- English as the base language, plus Simplified Chinese, Traditional Chinese, Japanese, and Korean.
+- Automatic system WebView language detection; the selection is stored locally.
+- Gist or WebDAV backend selection and connection testing.
+- Creating a new Secret Gist.
+- Creating a WebDAV collection.
+- Storing tokens/passwords in the operating-system keyring.
+- Automatic sync, polling interval, and optional file scope.
+- Importing local extensions and editing the desired extension list.
+- Sync status, conflict choices, deletion confirmation, and new-extension confirmation.
+- Listing and restoring local transaction backups; current files are backed up before restore.
 
-### 原生 settings.json
+### Native settings.json
 
-设置窗口会写入以下非秘密配置；也可手工编辑：
+The settings window writes the following non-secret configuration. It can also be edited manually:
 
 ```jsonc
 {
@@ -134,7 +203,7 @@ LSP 检测到尚未配置时，也会显示“Configure / Later”提示。
 }
 ```
 
-WebDAV Basic：
+WebDAV Basic authentication:
 
 ```jsonc
 "backend": {
@@ -144,59 +213,59 @@ WebDAV Basic：
 }
 ```
 
-WebDAV Bearer：省略 `username`。
+For WebDAV Bearer authentication, omit `username`.
 
-约束：
+Constraints:
 
-- `settings` 和 `extensions` 必须为 `true`。
-- `interval_seconds` 范围为 30–86400 秒。
-- 整个 `initialization_options` 是本机控制面，不随快照上传。
-- 凭据不写入 Zed 设置；由设置窗口保存到系统钥匙串。
+- `settings` and `extensions` must be `true`.
+- `interval_seconds` must be between 30 and 86400 seconds.
+- The entire `initialization_options` object is local control-plane configuration and is not uploaded in snapshots.
+- Credentials are never written to Zed settings; the settings window stores them in the operating-system keyring.
 
-## 凭据
+## Credentials
 
-默认使用操作系统钥匙串：
+The operating-system keyring is used by default:
 
 - macOS Keychain
 - Windows Credential Manager
-- Linux Secret Service（KWallet / GNOME Keyring）
+- Linux Secret Service (KWallet / GNOME Keyring)
 
-无桌面钥匙串的环境可使用环境变量覆盖：
+Environments without a desktop keyring can override credentials with environment variables:
 
 ```bash
 export ZED_SETTINGS_SYNC_TOKEN='github-or-bearer-token'
 export ZED_SETTINGS_SYNC_PASSWORD='webdav-basic-password'
 ```
 
-环境变量只用于该进程，不会写入磁盘。GUI 和 LSP 均优先读取环境变量，然后读取钥匙串。
+Environment variables apply only to that process and are not written to disk. Both the settings window and the LSP prefer environment variables, then fall back to the keyring.
 
-Linux 构建依赖系统 `libdbus`；常规桌面安装自带。CI 和构建机需要 `libdbus-1-dev` 与 `pkg-config`。
+Linux builds depend on `libdbus`; normal desktop installations provide it. CI and build machines need `libdbus-1-dev` and `pkg-config`.
 
-## 自动同步
+## Automatic synchronization
 
-LSP 存活期间：
+While the LSP is running:
 
-- 监听整个 Zed 用户配置目录。
-- 本地事件防抖约 2 秒。
-- 按 `sync.interval_seconds` 定时检查远端。
-- 离线后保留 dirty 状态并在后续事件/轮询重试。
-- 后台冲突使用去重通知，不重复刷屏。
-- 自动同步不会自动批准删除或新增扩展。
+- The complete Zed user configuration directory is watched.
+- Local events are debounced for about two seconds.
+- Remote changes are checked according to `sync.interval_seconds`.
+- Offline failures keep the dirty state and retry on later events/polls; failed polls use exponential backoff.
+- Background conflicts produce deduplicated notifications instead of repeated popups.
+- Automatic synchronization never approves deletions or newly added extensions by itself.
 
-LSP 不运行时没有系统守护进程；下次启动会先恢复事务，再执行补偿同步。
+There is no system daemon while the LSP is not running. The next startup first recovers unfinished transactions, then performs a catch-up synchronization.
 
-## 扩展同步规则
+## Extension synchronization rules
 
-- 首次可点击“从本机导入”，把非 dev 扩展加入期望清单。
-- 远端新增 `true` 扩展需要确认。
-- 不承诺扩展版本锁定，由 Zed 安装当前兼容版本。
-- 从清单移除只取消自动安装，不自动卸载本机扩展。
-- 不同步 `granted_extension_capabilities`。
-- dev 扩展默认不导入。
+- Use **Import from this machine** once to add non-dev extensions to the desired list.
+- A newly added remote extension with value `true` requires confirmation.
+- Extension versions are not pinned; Zed installs the currently compatible version.
+- Removing an entry only disables automatic installation; it does not uninstall the extension locally.
+- `granted_extension_capabilities` is not synchronized.
+- Dev extensions are excluded by default.
 
 ## CLI
 
-CLI 用于自动化和故障恢复，正常配置与同步不需要终端。
+The CLI is intended for automation and recovery; normal configuration and synchronization do not require a terminal.
 
 ```bash
 zed-settings-sync ui
@@ -207,9 +276,9 @@ zed-settings-sync backups
 zed-settings-sync restore --id BACKUP_ID
 ```
 
-`restore` 会先备份当前文件，再恢复指定事务备份；恢复后需重新执行 `sync` 完成远端对齐。
+`restore` backs up the current files first, then restores the selected transaction backup. Run `sync` afterwards to reconcile with the remote snapshot.
 
-批准删除或新增扩展：
+Approve deletions or new extensions:
 
 ```bash
 zed-settings-sync sync \
@@ -218,7 +287,7 @@ zed-settings-sync sync \
   --approve-extension vue
 ```
 
-解决分歧项：
+Resolve divergent items explicitly:
 
 ```bash
 zed-settings-sync sync \
@@ -226,45 +295,45 @@ zed-settings-sync sync \
   --keep-remote extensions
 ```
 
-创建 Secret Gist：
+Create a Secret Gist:
 
 ```bash
 zed-settings-sync create-gist
 ```
 
-旧版逐文件 Gist 迁移：
+Migrate a legacy per-file Gist:
 
 ```bash
 zed-settings-sync import-legacy-gist --gist-id OLD_GIST_ID
 ```
 
-默认只导入 `keymap.json`、`tasks.json`、`debug.json`，不覆盖已有文件：
+By default this imports only `keymap.json`, `tasks.json`, and `debug.json`, and does not overwrite existing files:
 
-- `--overwrite`：覆盖已有文件，覆盖前自动备份。
-- `--include-settings`：同时导入旧 `settings.json`，可能替换本机同步配置，需显式启用。
-- 迁移只读取旧 Gist，不修改旧文件；随后执行 `sync` 创建新快照。
+- `--overwrite`: overwrite existing files after creating a backup.
+- `--include-settings`: also import the legacy `settings.json`, which may replace local sync configuration. This must be enabled explicitly.
+- Migration only reads the old Gist and never modifies it. Run `sync` afterwards to create the new snapshot.
 
-退出码：
+Exit codes:
 
-- `0`：成功或已经是最新状态。
-- `1`：I/O、配置、网络、钥匙串或恢复错误。
-- `2`：冲突或需要确认，未写入任何文件。
-- `3`：存在本地 base，但远端快照缺失；拒绝自动重建。
+- `0`: success or already up to date.
+- `1`: I/O, configuration, network, keyring, or recovery error.
+- `2`: conflict or confirmation required; no files were written.
+- `3`: a local base exists but the remote snapshot is missing; automatic recreation was refused.
 
-## 安全边界
+## Security boundaries
 
-- Secret Gist 不是加密存储，按不可信远端处理。
-- 远端快照最大 5 MiB，单文件最大 1 MiB。
-- 校验 schema、SHA-256、逻辑文件白名单和扩展 ID。
-- 拒绝未知文件路径和超限内容。
-- SHA-256 只检测损坏，不是数字签名。
-- Gist 写入采用读—检查—写和写后核对，不是强原子 CAS。
-- WebDAV 非 loopback 必须 HTTPS；URL 不允许内嵌凭据。
-- 设置窗口内部的本地 API 只绑定 `127.0.0.1`，使用随机端口、一次性 fragment token、Host/Origin 校验和严格 CSP。
-- Tauri 窗口不提供地址栏或外部网页导航，关闭窗口即结束设置进程。
-- 备份目录权限为当前用户私有；备份可能包含原始秘密字段，不得上传或提交。
+- A Secret Gist is not encrypted storage and is treated as an untrusted remote.
+- The remote snapshot is limited to 5 MiB and each file to 1 MiB.
+- Schema, SHA-256, logical file allowlists, and extension IDs are validated.
+- Unknown file paths and oversized content are rejected.
+- SHA-256 detects corruption; it is not a digital signature.
+- Gist writes use read-check-write followed by read-after-write verification, not a strong atomic CAS.
+- WebDAV requires HTTPS outside loopback, and URLs may not contain embedded credentials.
+- The settings window's internal API binds only to `127.0.0.1`, uses a random port, a one-time fragment token, Host/Origin validation, and a strict CSP.
+- The Tauri window has no address bar or external web navigation. Closing the window ends the settings process.
+- Backup directories are private to the current user. Backups may contain raw local secret fields and must not be uploaded or committed.
 
-## 开发
+## Development
 
 ```bash
 cargo fmt --all -- --check
@@ -275,70 +344,74 @@ cargo build -p zed-settings-sync-window
 node --check gui/static/app.js
 ```
 
-工作区：
+Workspace:
 
 ```text
-src/          Zed WASM 扩展入口
+src/          Zed WASM extension entry point
 extension.toml
-common/       快照、JSONC、规范化和脱敏、三方计划、事务引擎、状态、配置、扩展
-providers/    GitHub Gist、WebDAV、统一运行时工厂
-lsp/          Zed LSP：Code Action、通知、监听、轮询、自动同步
-gui/          设置页面、语言资源与 loopback API
-settings-window/ Tauri 原生设置窗口
-cli/          诊断、自动化、迁移和恢复
-test_support/ 测试夹具
+common/       Snapshot, JSONC, normalization/redaction, three-way plan, transaction engine, state, config, extensions
+providers/    GitHub Gist, WebDAV, shared runtime factory
+lsp/          Zed LSP: code actions, notifications, watching, polling, automatic sync
+gui/          Settings pages, locale resources, and loopback API
+settings-window/ Tauri native settings window
+cli/          Diagnostics, automation, migration, and recovery
+test_support/ Test fixtures
 ```
 
-测试覆盖包括：
+Test coverage includes:
 
-- 快照摘要、schema、白名单和大小限制。
-- JSONC 注释保留、秘密脱敏和本机字段恢复。
-- 可选文件范围、核心设置删除保护、删除和扩展确认。
-- 三方冲突、显式冲突解决、扩展冲突解决。
-- 初始推送、拉取、远端缺失、并发锁和事务恢复。
-- WebDAV ETag、降级写入、认证错误、URL 安全。
-- WebDAV 双设备完整同步。
-- 本地事务备份列表、路径校验和恢复。
-- LSP initialize、Code Action 和命令注册。
-- 设置窗口内部 API 鉴权。
-- 五种界面语言的键集一致性和 locale 路由。
+- Snapshot digests, schema, allowlists, and size limits.
+- JSONC comment preservation, secret redaction, and local-field restoration.
+- Optional file scope, core-settings deletion protection, deletion and extension confirmations.
+- Three-way conflicts, explicit conflict resolution, and extension conflict resolution.
+- Initial push, pull, missing remote, cross-process lock, and transaction recovery.
+- WebDAV ETag, degraded writes, authentication errors, and URL safety.
+- Full two-device WebDAV synchronization.
+- Local transaction backup listing, path validation, and restore.
+- LSP initialize, code actions, and command registration.
+- Settings-window internal API authorization.
+- Locale key-set consistency across five languages and locale routes.
 
-## 发布
+## Release
 
-当前版本：**[v0.1.0](https://github.com/WenYin-Community/zed-sync/releases/tag/v0.1.0)**，包含 Linux、macOS、Windows 的 x86_64/aarch64 六组资产。
+Current version: **[v0.1.0](https://github.com/WenYin-Community/zed-sync/releases/tag/v0.1.0)**, with six Linux, macOS, and Windows assets covering x86_64 and aarch64.
 
-推送 `v*` tag 会触发 GitHub Actions：
+Pushing a `v*` tag triggers GitHub Actions:
 
-1. 为 Linux x86_64/aarch64、macOS x86_64/aarch64、Windows x86_64/aarch64 构建 LSP 和 Tauri 设置窗口。
-2. 上传同时包含两个二进制的 `zed-settings-sync-lsp-<target>.tar.gz` 或 `.zip`。
-3. 创建 GitHub Release。
+1. Build the LSP and Tauri settings window for Linux x86_64/aarch64, macOS x86_64/aarch64, and Windows x86_64/aarch64.
+2. Upload `zed-settings-sync-lsp-<target>.tar.gz` or `.zip`, each containing both binaries.
+3. Create a GitHub Release.
 
-Zed 扩展从 `WenYin-Community/zed-sync` 最新稳定 Release 下载资产；LSP 从同目录发现设置窗口二进制。
+The Zed extension downloads assets from the latest stable Release in `WenYin-Community/zed-sync`; the LSP finds the settings window in the same directory.
 
-## 界面本地化
+## UI localization
 
-设置界面以英文为源语言，`gui/static/i18n/en.json` 是完整键集基准。当前包含：
+The settings UI uses English as its source language, with `gui/static/i18n/en.json` as the complete key-set baseline. Current locales:
 
-- `en`：English
-- `zh-CN`：简体中文
-- `zh-TW`：繁體中文
-- `ja`：日本語
-- `ko`：한국어
+- `en`: English
+- `zh-CN`: Simplified Chinese
+- `zh-TW`: Traditional Chinese
+- `ja`: Japanese
+- `ko`: Korean
 
-首次打开时按系统 WebView 语言自动匹配；用户可从右上角切换，选择保存在本机。语言资源通过 `/i18n/{locale}` 提供，新增语言只需：
+On first launch, the UI follows the system WebView language. Users can switch from the top-right selector, and the choice is stored locally. Locale resources are served from `/i18n/{locale}`. To add a language:
 
-1. 复制 `en.json` 并翻译值。
-2. 在 `gui/src/lib.rs` 中内嵌资源并加入路由允许列表。
-3. 在 `gui/static/index.html` 的语言选择器中加入该语言。
+1. Copy `en.json` and translate the values.
+2. Embed the resource in `gui/src/lib.rs` and add it to the route allowlist.
+3. Add the language to the selector in `gui/static/index.html`.
 
-自动测试会校验所有 locale 与英文基准具有完全相同的键集。
+Automated tests verify that every locale has exactly the same key set as the English baseline.
 
-## 已知限制
+## Known limitations
 
-- 尚未进入 Zed 官方扩展市场，首次安装需要 dev extension。
-- Gist API 无强原子条件写入；并发覆盖窗口依赖写后核对、备份和 Gist 历史恢复。
-- WebDAV 服务器可能不支持 ETag 或条件请求，此时为降级模式。
-- 扩展版本不锁定，自动卸载不实现。
-- LSP 未运行时没有系统级后台同步。
-- Tauri 设置窗口是独立进程，关闭窗口即退出；Linux 运行环境需要 WebKitGTK 4.1。
-- 本机 Zed 版本为带有国际化补丁的 COPR 构建；核心能力按标准扩展 API 和 LSP 实现。
+- The extension is not yet in the official Zed extension marketplace, so first-time installation requires a dev extension.
+- The Gist API does not provide strong atomic conditional writes. Concurrent-overwrite windows rely on read-after-write checks, backups, and Gist history for recovery.
+- A WebDAV server may not support ETags or conditional requests; it then runs in degraded mode.
+- Extension versions are not pinned, and automatic uninstallation is not implemented.
+- There is no system-level background synchronization while the LSP is not running.
+- The Tauri settings window is a separate process and exits when the window is closed. The Linux runtime requires WebKitGTK 4.1.
+- The local Zed installation is a COPR build with internationalization patches; the implementation relies only on standard extension APIs and LSP behavior.
+
+---
+
+**English** | [简体中文](README.zh-CN.md)
