@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -29,6 +29,7 @@ pub struct Runtime {
     state_dir: PathBuf,
     sync_lock: Arc<AsyncMutex<()>>,
     window_running: Arc<AtomicBool>,
+    consecutive_failures: Arc<AtomicU32>,
     last_blocking: Arc<Mutex<Option<String>>>,
     last_error: Arc<Mutex<Option<String>>>,
     shutdown: Arc<AtomicBool>,
@@ -49,6 +50,7 @@ impl Backend {
                 state_dir,
                 sync_lock: Arc::new(AsyncMutex::new(())),
                 window_running: Arc::new(AtomicBool::new(false)),
+                consecutive_failures: Arc::new(AtomicU32::new(0)),
                 last_blocking: Arc::new(Mutex::new(None)),
                 last_error: Arc::new(Mutex::new(None)),
                 shutdown: Arc::new(AtomicBool::new(false)),
@@ -103,10 +105,12 @@ impl Runtime {
         let result = self.run_sync().await;
         match result {
             Ok(report) => {
+                self.consecutive_failures.store(0, Ordering::Relaxed);
                 self.clear_error();
                 self.handle_report(&report, manual).await;
             }
             Err(error) => {
+                self.consecutive_failures.fetch_add(1, Ordering::Relaxed);
                 self.handle_error(&error.to_string(), manual).await;
             }
         }
@@ -318,11 +322,7 @@ impl Runtime {
         watcher.watch(&self.config_dir, RecursiveMode::Recursive)?;
 
         loop {
-            let interval = self
-                .load_config()
-                .map_or(Duration::from_secs(300), |config| {
-                    Duration::from_secs(config.sync.interval_seconds)
-                });
+            let interval = self.poll_interval();
             tokio::select! {
                 event = receiver.recv() => {
                     if event.is_none() {
@@ -361,6 +361,15 @@ impl Runtime {
 
     fn auto_sync_enabled(&self) -> bool {
         self.load_config().is_ok_and(|config| config.sync.auto)
+    }
+
+    fn poll_interval(&self) -> Duration {
+        let base = self
+            .load_config()
+            .map_or(300, |config| config.sync.interval_seconds);
+        let failures = self.consecutive_failures.load(Ordering::Relaxed).min(6);
+        let seconds = base.saturating_mul(1_u64 << failures).min(3600);
+        Duration::from_secs(seconds)
     }
 
     fn is_settings_uri(&self, uri: &Url) -> bool {

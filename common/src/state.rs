@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::{Error, Result};
-use crate::model::{SUPPORTED_FILES, Snapshot, validate_file_name};
+use crate::model::{MAX_FILE_BYTES, SUPPORTED_FILES, Snapshot, validate_file_name};
 
 pub const STATE_SCHEMA_VERSION: u32 = 1;
 
@@ -90,6 +90,12 @@ impl PersistedState {
         }
         Ok(())
     }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct BackupInfo {
+    pub id: String,
+    pub files: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -208,6 +214,145 @@ impl StateStore {
             set_private_file_permissions(&destination)?;
         }
         Ok(Some(backup_dir.to_string_lossy().into_owned()))
+    }
+
+    /// Lists local transaction backups, newest first.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the backup directory cannot be read.
+    pub fn list_backups(&self) -> Result<Vec<BackupInfo>> {
+        let root = self.root.join("backups");
+        let entries = match fs::read_dir(&root) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(Error::io(root, error)),
+        };
+        let mut backups = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|error| Error::io(&root, error))?;
+            let metadata = entry
+                .metadata()
+                .map_err(|error| Error::io(entry.path(), error))?;
+            if !metadata.is_dir() || metadata.file_type().is_symlink() {
+                continue;
+            }
+            let mut files = Vec::new();
+            for file in
+                fs::read_dir(entry.path()).map_err(|error| Error::io(entry.path(), error))?
+            {
+                let file = file.map_err(|error| Error::io(entry.path(), error))?;
+                let name = file.file_name().to_string_lossy().into_owned();
+                if SUPPORTED_FILES.contains(&name.as_str())
+                    && file
+                        .metadata()
+                        .map_err(|error| Error::io(file.path(), error))?
+                        .is_file()
+                {
+                    files.push(name);
+                }
+            }
+            files.sort();
+            if !files.is_empty() {
+                backups.push(BackupInfo {
+                    id: entry.file_name().to_string_lossy().into_owned(),
+                    files,
+                });
+            }
+        }
+        backups.sort_by(|left, right| right.id.cmp(&left.id));
+        Ok(backups)
+    }
+
+    /// Restores one backup into the Zed configuration directory.
+    ///
+    /// Existing target files are backed up again before being overwritten.
+    /// Synchronization state is intentionally not advanced; run a new sync
+    /// afterwards so conflicts remain explicit.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid or missing backup, unsupported file
+    /// names, symlinked backup entries, oversized files, or local write
+    /// failures.
+    pub fn restore_backup(
+        &self,
+        config_dir: &Path,
+        backup_id: &str,
+        requested_files: &[String],
+    ) -> Result<Vec<String>> {
+        if backup_id.is_empty()
+            || backup_id.len() > 128
+            || backup_id == "."
+            || backup_id == ".."
+            || !backup_id
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
+        {
+            return Err(Error::InvalidState("invalid backup id".to_owned()));
+        }
+        let backup_dir = self.root.join("backups").join(backup_id);
+        let metadata =
+            fs::symlink_metadata(&backup_dir).map_err(|error| Error::io(&backup_dir, error))?;
+        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+            return Err(Error::InvalidState("backup is not a directory".to_owned()));
+        }
+
+        let mut names = if requested_files.is_empty() {
+            SUPPORTED_FILES
+                .iter()
+                .map(|name| (*name).to_owned())
+                .collect::<Vec<_>>()
+        } else {
+            requested_files.to_vec()
+        };
+        names.sort();
+        names.dedup();
+
+        let mut writes = BTreeMap::new();
+        for name in &names {
+            validate_file_name(name)?;
+            let source = backup_dir.join(name);
+            let file_metadata = match fs::symlink_metadata(&source) {
+                Ok(metadata) => metadata,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(Error::io(&source, error)),
+            };
+            if !file_metadata.is_file() || file_metadata.file_type().is_symlink() {
+                return Err(Error::InvalidState(format!(
+                    "backup entry is not a regular file: {name}"
+                )));
+            }
+            if file_metadata.len() > MAX_FILE_BYTES as u64 {
+                return Err(Error::PayloadTooLarge {
+                    kind: "backup file",
+                    actual: usize::try_from(file_metadata.len()).unwrap_or(usize::MAX),
+                    limit: MAX_FILE_BYTES,
+                });
+            }
+            let content = fs::read_to_string(&source).map_err(|error| Error::io(&source, error))?;
+            writes.insert(name.clone(), content);
+        }
+        if writes.is_empty() {
+            return Err(Error::InvalidState(
+                "backup contains no supported files".to_owned(),
+            ));
+        }
+
+        let current = read_config_files(config_dir)?;
+        let current_selected: BTreeMap<String, String> = current
+            .into_iter()
+            .filter(|(name, _)| writes.contains_key(name))
+            .collect();
+        self.backup_files(config_dir, &current_selected)?;
+
+        let restored = writes.keys().cloned().collect();
+        LocalChanges {
+            writes,
+            deletes: Vec::new(),
+        }
+        .apply(config_dir)?;
+        Ok(restored)
     }
 }
 
@@ -415,6 +560,45 @@ mod tests {
         let store = StateStore::new(temp.path().join("state"));
         let _first = store.acquire_lock().unwrap();
         assert!(matches!(store.acquire_lock(), Err(Error::Busy)));
+    }
+
+    #[test]
+    fn lists_and_restores_local_backups() {
+        let temp = tempdir().unwrap();
+        let config_dir = temp.path().join("zed");
+        fs::create_dir_all(&config_dir).unwrap();
+        fs::write(config_dir.join("settings.json"), "{\"theme\":\"A\"}").unwrap();
+        fs::write(config_dir.join("keymap.json"), "{\"bindings\":1}").unwrap();
+        let store = StateStore::new(temp.path().join("state"));
+        let backup_path = store
+            .backup_files(&config_dir, &read_config_files(&config_dir).unwrap())
+            .unwrap()
+            .unwrap();
+        let backup_id = Path::new(&backup_path)
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+
+        let backups = store.list_backups().unwrap();
+        assert_eq!(backups[0].id, backup_id);
+        assert_eq!(backups[0].files, vec!["keymap.json", "settings.json"]);
+
+        fs::write(config_dir.join("settings.json"), "{\"theme\":\"B\"}").unwrap();
+        fs::remove_file(config_dir.join("keymap.json")).unwrap();
+        let restored = store.restore_backup(&config_dir, &backup_id, &[]).unwrap();
+        assert_eq!(restored, vec!["keymap.json", "settings.json"]);
+        assert_eq!(
+            fs::read_to_string(config_dir.join("settings.json")).unwrap(),
+            "{\"theme\":\"A\"}"
+        );
+        assert_eq!(
+            fs::read_to_string(config_dir.join("keymap.json")).unwrap(),
+            "{\"bindings\":1}"
+        );
+        assert!(store.list_backups().unwrap().len() >= 2);
+
+        assert!(store.restore_backup(&config_dir, "../escape", &[]).is_err());
     }
 
     #[test]

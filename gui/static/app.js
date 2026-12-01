@@ -11,6 +11,7 @@ let currentConfig = null;
 let lastSyncResult = null;
 let lastStatusPayload = null;
 let lastExtensionsPayload = null;
+let lastBackupsPayload = null;
 
 const $ = (id) => document.getElementById(id);
 const connectionBadge = $("connectionBadge");
@@ -26,6 +27,8 @@ const conflictResolution = $("conflictResolution");
 const conflictList = $("conflictList");
 const extensionsList = $("extensionsList");
 const extensionsMessage = $("extensionsMessage");
+const backupsList = $("backupsList");
+const backupsMessage = $("backupsMessage");
 const configMessage = $("configMessage");
 const localeSelect = $("localeSelect");
 
@@ -109,6 +112,7 @@ function renderCached() {
     );
   }
   if (lastExtensionsPayload) renderExtensions(lastExtensionsPayload);
+  if (lastBackupsPayload) renderBackups(lastBackupsPayload);
   if (lastSyncResult) renderSyncResult(lastSyncResult);
 }
 
@@ -533,6 +537,60 @@ async function saveExtensions() {
   }
 }
 
+function renderBackups(payload) {
+  lastBackupsPayload = payload;
+  backupsList.replaceChildren();
+  if (!payload.backups.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = t("backup.empty");
+    backupsList.append(empty);
+    return;
+  }
+  for (const backup of payload.backups) {
+    const row = document.createElement("div");
+    row.className = "extension-row";
+    const id = document.createElement("code");
+    id.textContent = backup.id;
+    const files = document.createElement("small");
+    files.textContent = t("backup.files", { files: backup.files.join(", ") });
+    const restore = document.createElement("button");
+    restore.type = "button";
+    restore.className = "secondary";
+    restore.textContent = t("backup.restore");
+    restore.addEventListener("click", () => restoreBackup(backup.id));
+    row.append(id, files, restore);
+    backupsList.append(row);
+  }
+}
+
+async function loadBackups() {
+  try {
+    const payload = await api("/api/backups");
+    renderBackups(payload);
+  } catch (error) {
+    showMessage(backupsMessage, `${t("backup.loadFailed")}: ${error.message}`, "error");
+  }
+}
+
+async function restoreBackup(id) {
+  if (!window.confirm(t("backup.confirm", { id }))) return;
+  try {
+    const result = await api("/api/backups/restore", {
+      method: "POST",
+      body: JSON.stringify({ id }),
+    });
+    showMessage(
+      backupsMessage,
+      t("backup.restored", { files: result.restored.join(", ") }),
+      "ok",
+    );
+    await loadBackups();
+  } catch (error) {
+    showMessage(backupsMessage, error.message, "error");
+  }
+}
+
 async function adoptExtensions() {
   const button = $("adoptExtensions");
   setBusy(button, true);
@@ -557,6 +615,7 @@ async function changeLocale(event) {
   await loadLocale(next);
   configMessage.textContent = "";
   extensionsMessage.textContent = "";
+  backupsMessage.textContent = "";
 }
 
 async function init() {
@@ -572,9 +631,10 @@ async function init() {
   $("applyResolutions").addEventListener("click", applyResolutions);
   $("saveExtensions").addEventListener("click", saveExtensions);
   $("adoptExtensions").addEventListener("click", adoptExtensions);
+  $("refreshBackups").addEventListener("click", loadBackups);
   localeSelect.addEventListener("change", changeLocale);
   updateBackendFields();
-  await Promise.all([loadConfig(), loadStatus(), loadExtensions()]);
+  await Promise.all([loadConfig(), loadStatus(), loadExtensions(), loadBackups()]);
 }
 
 init().catch((error) => {

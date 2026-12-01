@@ -60,6 +60,17 @@ enum Command {
         #[arg(long, default_value = "Zed Settings Sync snapshot")]
         description: String,
     },
+    /// List local transaction backups.
+    Backups,
+    /// Restore a local transaction backup.
+    Restore {
+        /// Backup ID shown by the `backups` command.
+        #[arg(long)]
+        id: String,
+        /// Restore only these logical files (default: all files in the backup).
+        #[arg(long = "file")]
+        files: Vec<String>,
+    },
     /// Import files from the legacy per-file Gist layout.
     ImportLegacyGist {
         /// Gist ID containing the legacy files.
@@ -202,6 +213,26 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
                 SyncStatus::RemoteMissing { .. } => ExitCode::from(3),
                 SyncStatus::UpToDate { .. } | SyncStatus::Updated { .. } => ExitCode::SUCCESS,
             })
+        }
+        Command::Backups => {
+            let store = StateStore::new(&state_dir);
+            let backups = store.list_backups().map_err(|error| error.to_string())?;
+            if backups.is_empty() {
+                println!("no backups");
+            }
+            for backup in backups {
+                println!("{}: {}", backup.id, backup.files.join(", "));
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Restore { id, files } => {
+            let store = StateStore::new(&state_dir);
+            let restored = store
+                .restore_backup(&config_dir, &id, &files)
+                .map_err(|error| error.to_string())?;
+            println!("restored: {}", restored.join(", "));
+            println!("run sync to reconcile the restored files with the remote snapshot");
+            Ok(ExitCode::SUCCESS)
         }
         Command::CreateGist { description } => {
             let token = gist_token(&config_dir)?;
