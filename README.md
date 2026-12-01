@@ -305,6 +305,8 @@ test_support/ 测试夹具
 
 ## 发布
 
+当前版本：**[v0.1.0](https://github.com/WenYin-Community/zed-sync/releases/tag/v0.1.0)**，包含 Linux、macOS、Windows 的 x86_64/aarch64 六组资产。
+
 推送 `v*` tag 会触发 GitHub Actions：
 
 1. 为 Linux x86_64/aarch64、macOS x86_64/aarch64、Windows x86_64/aarch64 构建 LSP 和 Tauri 设置窗口。
