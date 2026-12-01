@@ -53,23 +53,31 @@ Every archive contains both binaries and the platform's install/uninstall script
 # Linux
 zed-settings-sync-lsp
 zed-settings-sync-window
+extension.wasm
+extension.toml
 install-linux.sh
 uninstall-linux.sh
 
 # macOS
 zed-settings-sync-lsp
 zed-settings-sync-window
+extension.wasm
+extension.toml
 install-macos.sh
 uninstall-macos.sh
 
 # Windows
 zed-settings-sync-lsp.exe
 zed-settings-sync-window.exe
+extension.wasm
+extension.toml
 install-windows.ps1
 uninstall-windows.ps1
 ```
 
 **Both binaries must remain in the same directory** because the LSP locates the settings window next to itself.
+
+`extension.wasm` is the prebuilt Zed extension, and `extension.toml` is its installed manifest. The installers copy them into Zed's extension directory, so binary-package users do not need the source tree or a dev extension.
 
 #### Linux
 
@@ -79,7 +87,7 @@ chmod +x install-linux.sh uninstall-linux.sh
 ./install-linux.sh
 ```
 
-The installer copies both binaries to `${ZED_SETTINGS_SYNC_PREFIX:-$HOME/.local/bin}`, backs up an existing installation, marks the binaries executable, and prints a `PATH` instruction when needed. Start the window with:
+The installer copies both binaries to `${ZED_SETTINGS_SYNC_PREFIX:-$HOME/.local/bin}`, installs the prebuilt extension into `${ZED_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/zed}/extensions/installed/settings-sync`, and prints a `PATH` instruction when needed. Upgrading overwrites the previous version in place without keeping installer backups. Restart Zed after installing. Start the window with:
 
 ```bash
 zed-settings-sync-window
@@ -92,7 +100,7 @@ Uninstall:
 ./uninstall-linux.sh --purge
 ```
 
-`--purge` also removes local synchronization state and install backups. It does not remove keyring credentials or modify Zed settings.
+`--purge` also removes local synchronization state. It does not remove keyring credentials or modify Zed settings.
 
 The Linux runtime requires WebKitGTK 4.1, GTK 3, libsoup3, and libdbus. Most desktop installations already provide them.
 
@@ -104,7 +112,7 @@ chmod +x install-macos.sh uninstall-macos.sh
 ./install-macos.sh
 ```
 
-The macOS installer uses the same `${ZED_SETTINGS_SYNC_PREFIX:-$HOME/.local/bin}` destination, creates a backup, and prints a `PATH` instruction when needed. Start the window with:
+The macOS installer uses the same `${ZED_SETTINGS_SYNC_PREFIX:-$HOME/.local/bin}` destination, installs the prebuilt extension into Zed's data directory, and prints a `PATH` instruction when needed. Upgrades overwrite the previous version without backups. Restart Zed after installing. Start the window with:
 
 ```bash
 zed-settings-sync-window
@@ -127,7 +135,7 @@ Set-Location $env:TEMP\zed-sync
 powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
 ```
 
-The installer copies both executables to `%LOCALAPPDATA%\ZedSettingsSync\bin`, backs up an existing installation, and adds that directory to the user `PATH`. Open a new terminal and run:
+The installer copies both executables to `%LOCALAPPDATA%\ZedSettingsSync\bin`, installs the prebuilt extension into `%LOCALAPPDATA%\Zed\extensions\installed\settings-sync`, and adds the binary directory to the user `PATH`. Upgrades overwrite the previous version without backups. Restart Zed after installing. Open a new terminal and run:
 
 ```powershell
 zed-settings-sync-window.exe
@@ -140,7 +148,7 @@ powershell -ExecutionPolicy Bypass -File .\uninstall-windows.ps1
 powershell -ExecutionPolicy Bypass -File .\uninstall-windows.ps1 -Purge
 ```
 
-`-Purge` also removes local synchronization state and install backups. It does not remove Windows Credential Manager entries or modify Zed settings.
+`-Purge` also removes local synchronization state. It does not remove Windows Credential Manager entries or modify Zed settings.
 
 Windows 10/11 normally includes the WebView2 Runtime. If it is missing, install Microsoft Edge WebView2 Runtime first.
 
@@ -176,7 +184,9 @@ sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev
 
 ### Install the Zed extension
 
-The extension is not yet in the official Zed extension marketplace. Install it as a dev extension:
+The binary package installers copy the prebuilt extension (`extension.wasm` and the installed `extension.toml`) directly into Zed's extension directory. After running the installer, restart Zed to load it; there is no source download, build step, or manual `zed: install dev extension` step.
+
+When building from source, install the repository as a dev extension instead:
 
 1. Open the command palette and run `zed: install dev extension`.
 2. Select the repository root.
@@ -433,12 +443,12 @@ Test coverage includes:
 
 ## Release
 
-Current version: **[v0.1.1](https://github.com/WenYin-Community/zed-sync/releases/tag/v0.1.1)**, with six Linux, macOS, and Windows assets covering x86_64 and aarch64. Each asset includes platform-specific install and uninstall scripts.
+Current version: **[v0.1.1](https://github.com/WenYin-Community/zed-sync/releases/tag/v0.1.1)**, with six Linux, macOS, and Windows assets covering x86_64 and aarch64. Each asset includes both binaries, the prebuilt Zed extension, and platform-specific install and uninstall scripts.
 
 Pushing a `v*` tag triggers GitHub Actions:
 
 1. Build the LSP and Tauri settings window for Linux x86_64/aarch64, macOS x86_64/aarch64, and Windows x86_64/aarch64.
-2. Upload `zed-settings-sync-lsp-<target>.tar.gz` or `.zip`, each containing both binaries plus the matching install/uninstall scripts.
+2. Upload `zed-settings-sync-lsp-<target>.tar.gz` or `.zip`, each containing both binaries, the prebuilt `extension.wasm` with its installed `extension.toml`, and the matching install/uninstall scripts.
 3. Create a GitHub Release.
 
 The Zed extension downloads assets from the latest stable Release in `WenYin-Community/zed-sync`; the LSP finds the settings window in the same directory.
@@ -463,7 +473,7 @@ Automated tests verify that every locale has exactly the same key set as the Eng
 
 ## Known limitations
 
-- The extension is not yet in the official Zed extension marketplace, so first-time installation requires a dev extension.
+- The extension is not yet in the official Zed extension marketplace. Binary-package installers place the prebuilt extension directly into Zed's data directory; source builds use a dev extension.
 - The Gist API does not provide strong atomic conditional writes. Concurrent-overwrite windows rely on read-after-write checks, backups, and Gist history for recovery.
 - A WebDAV server may not support ETags or conditional requests; it then runs in degraded mode.
 - Extension versions are not pinned, and automatic uninstallation is not implemented.

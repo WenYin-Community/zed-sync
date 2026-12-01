@@ -11,8 +11,9 @@
 > - 最终设置界面改为 **Tauri 2 原生窗口**（880×680 logical，最小 700×520），不再通过浏览器和 `window/showDocument` 打开。第 11 节的浏览器页面描述由这一决策取代。
 > - 增加 English、简体中文、繁體中文、日本語、한국어界面。
 > - 增加本地事务备份列表/恢复、跨进程锁、自适应离线轮询、设置窗口安装指导和 release 打包流程。
-> - CI 已通过；`v0.1.1` 标签和 GitHub Release 包含 6 个平台资产，并附带各平台安装/卸载脚本。
-> - 原项目仍未进入 Zed 官方扩展市场，首次安装使用 dev extension。
+> - 安装脚本会把预编译扩展（`extension.wasm` + 安装版 `extension.toml`）直接写入 Zed 扩展目录，升级时原地覆盖、不保留安装备份；二进制包用户无需源码或 dev extension。
+> - CI 已通过；`v0.1.1` 标签和 GitHub Release 包含 6 个平台资产，资产附带两个二进制、预编译扩展及各平台安装/卸载脚本。
+> - 原项目仍未进入 Zed 官方扩展市场；二进制包直接安装预编译扩展，源码构建仍使用 dev extension。
 
 ## 1. 最终结论
 
@@ -750,7 +751,7 @@ cargo nextest run --workspace
 - 临时 `XDG_CONFIG_HOME`、`XDG_DATA_HOME` 和 `zed --user-data-dir`。
 - 本机 zedg；如环境提供上游 Zed stable，再做一次兼容验证，否则明确记录未验证。
 - 发布包不包含真实 Token、密码、本机路径和测试远端信息。
-- 文档明确首次安装方式；原项目若仍需 dev extension 安装，该分发限制不因 GUI 而消失。
+- 文档明确首次安装方式：二进制包由安装脚本直接部署预编译扩展，源码构建使用 dev extension。
 
 ## 16. 核心验收测试矩阵
 
@@ -812,7 +813,7 @@ cargo nextest run --workspace
 | 扩展供应链风险 | 新增确认、能力授权本机保留 |
 | JSONC 字段级合并复杂 | 整文件三方比较和人工冲突 |
 | 单快照网页编辑不便 | 首版接受，后续可增加非权威导出 |
-| 首次安装仍可能是 dev extension | 单独处理分发，不阻塞同步核心实施 |
+| 未进入官方扩展市场 | 二进制包由安装脚本直接部署预编译扩展；源码构建使用 dev extension |
 | 本机为 COPR 构建 | 标准 API 实现，上游稳定版兼容性单独记录 |
 
 ## 18. 完成定义（Definition of Done）

@@ -42,6 +42,9 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      - name: Add WASM target
+        run: rustup target add wasm32-wasip2
+
       - name: Install Linux build dependencies
         if: startsWith(matrix.os, 'ubuntu')
         run: |
@@ -61,6 +64,9 @@ jobs:
           -p zed-settings-sync-lsp
           -p zed-settings-sync-window
 
+      - name: Build prebuilt Zed extension
+        run: cargo build --release --target wasm32-wasip2 -p zed-settings-sync
+
       - name: Test Unix installers
         if: matrix.archive == 'tar.gz'
         shell: bash
@@ -75,24 +81,35 @@ jobs:
           fi
           temp="$RUNNER_TEMP/zss-install-test"
           rm -rf "$temp"
-          mkdir -p "$temp/archive" "$temp/prefix" "$temp/state"
+          mkdir -p "$temp/archive" "$temp/prefix" "$temp/state/install-backups/old"
           cp "target/${{ matrix.target }}/release/zed-settings-sync-lsp" "$temp/archive/"
           cp "target/${{ matrix.target }}/release/zed-settings-sync-window" "$temp/archive/"
+          cp "target/wasm32-wasip2/release/zed_settings_sync.wasm" "$temp/archive/extension.wasm"
+          {
+            cat extension.toml
+            printf '\n[lib]\nkind = "Rust"\nversion = "0.7.0"\n'
+          } > "$temp/archive/extension.toml"
           cp "packaging/$install_script" "packaging/$uninstall_script" "$temp/archive/"
           chmod +x "$temp/archive/$install_script" "$temp/archive/$uninstall_script"
           (
             cd "$temp/archive"
             HOME="$temp/home" \
+              ZED_DATA_DIR="$temp/zed-data" \
               ZED_SETTINGS_SYNC_PREFIX="$temp/prefix" \
               ZED_SETTINGS_SYNC_STATE_DIR="$temp/state" \
               sh "./$install_script"
             test -x "$temp/prefix/zed-settings-sync-lsp"
             test -x "$temp/prefix/zed-settings-sync-window"
+            test -f "$temp/zed-data/extensions/installed/settings-sync/extension.wasm"
+            test -f "$temp/zed-data/extensions/installed/settings-sync/extension.toml"
+            test ! -e "$temp/state/install-backups"
             HOME="$temp/home" \
+              ZED_DATA_DIR="$temp/zed-data" \
               ZED_SETTINGS_SYNC_PREFIX="$temp/prefix" \
               ZED_SETTINGS_SYNC_STATE_DIR="$temp/state" \
               sh "./$uninstall_script" --purge
             test ! -e "$temp/prefix/zed-settings-sync-lsp"
+            test ! -e "$temp/zed-data/extensions/installed/settings-sync"
             test ! -e "$temp/state"
           )
 
@@ -105,19 +122,30 @@ jobs:
           Remove-Item -Recurse -Force $temp -ErrorAction SilentlyContinue
           $archive = Join-Path $temp "archive"
           New-Item -ItemType Directory -Force -Path $archive | Out-Null
+          $state = Join-Path $temp "state"
+          New-Item -ItemType Directory -Force -Path (Join-Path $state "install-backups\old") | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/zed-settings-sync-lsp.exe" $archive
           Copy-Item "target/${{ matrix.target }}/release/zed-settings-sync-window.exe" $archive
+          Copy-Item "target/wasm32-wasip2/release/zed_settings_sync.wasm" (Join-Path $archive "extension.wasm")
+          Copy-Item "extension.toml" (Join-Path $archive "extension.toml")
+          Add-Content -LiteralPath (Join-Path $archive "extension.toml") -Value "`n[lib]`nkind = `"Rust`"`nversion = `"0.7.0`""
           Copy-Item "packaging/install-windows.ps1" $archive
           Copy-Item "packaging/uninstall-windows.ps1" $archive
           $env:LOCALAPPDATA = Join-Path $temp "localappdata"
-          $env:ZED_SETTINGS_SYNC_STATE_DIR = Join-Path $temp "state"
+          $env:ZED_DATA_DIR = Join-Path $temp "zed-data"
+          $env:ZED_SETTINGS_SYNC_STATE_DIR = $state
           Set-Location $archive
           powershell -NoProfile -ExecutionPolicy Bypass -File .\install-windows.ps1
           $bin = Join-Path $env:LOCALAPPDATA "ZedSettingsSync\bin"
+          $extension = Join-Path $env:ZED_DATA_DIR "extensions\installed\settings-sync"
           if (-not (Test-Path (Join-Path $bin "zed-settings-sync-lsp.exe"))) { throw "LSP was not installed" }
           if (-not (Test-Path (Join-Path $bin "zed-settings-sync-window.exe"))) { throw "window was not installed" }
+          if (-not (Test-Path (Join-Path $extension "extension.wasm"))) { throw "extension.wasm was not installed" }
+          if (-not (Test-Path (Join-Path $extension "extension.toml"))) { throw "extension.toml was not installed" }
+          if (Test-Path (Join-Path $state "install-backups")) { throw "installer backups were not removed" }
           powershell -NoProfile -ExecutionPolicy Bypass -File .\uninstall-windows.ps1 -Purge
           if (Test-Path (Join-Path $bin "zed-settings-sync-lsp.exe")) { throw "LSP was not removed" }
+          if (Test-Path $extension) { throw "extension was not removed" }
           if (Test-Path $env:ZED_SETTINGS_SYNC_STATE_DIR) { throw "state was not purged" }
 
       - name: Package (Unix)
@@ -136,12 +164,19 @@ jobs:
           fi
           cp "target/${{ matrix.target }}/release/zed-settings-sync-lsp" "$staging/"
           cp "target/${{ matrix.target }}/release/zed-settings-sync-window" "$staging/"
+          cp "target/wasm32-wasip2/release/zed_settings_sync.wasm" "$staging/extension.wasm"
+          {
+            cat extension.toml
+            printf '\n[lib]\nkind = "Rust"\nversion = "0.7.0"\n'
+          } > "$staging/extension.toml"
           cp "packaging/$install_script" "$staging/"
           cp "packaging/$uninstall_script" "$staging/"
           asset="zed-settings-sync-lsp-${{ matrix.target }}.tar.gz"
           tar -czf "$asset" -C "$staging" \
             zed-settings-sync-lsp \
             zed-settings-sync-window \
+            extension.wasm \
+            extension.toml \
             "$install_script" \
             "$uninstall_script"
 
@@ -153,12 +188,17 @@ jobs:
           New-Item -ItemType Directory -Force -Path $staging | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/zed-settings-sync-lsp.exe" "$staging/"
           Copy-Item "target/${{ matrix.target }}/release/zed-settings-sync-window.exe" "$staging/"
+          Copy-Item "target/wasm32-wasip2/release/zed_settings_sync.wasm" (Join-Path $staging "extension.wasm")
+          Copy-Item "extension.toml" (Join-Path $staging "extension.toml")
+          Add-Content -LiteralPath (Join-Path $staging "extension.toml") -Value "`n[lib]`nkind = `"Rust`"`nversion = `"0.7.0`""
           Copy-Item "packaging/install-windows.ps1" "$staging/"
           Copy-Item "packaging/uninstall-windows.ps1" "$staging/"
           $asset = "zed-settings-sync-lsp-${{ matrix.target }}.zip"
           $files = @(
             "$staging/zed-settings-sync-lsp.exe",
             "$staging/zed-settings-sync-window.exe",
+            "$staging/extension.wasm",
+            "$staging/extension.toml",
             "$staging/install-windows.ps1",
             "$staging/uninstall-windows.ps1"
           )

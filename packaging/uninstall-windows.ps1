@@ -11,6 +11,16 @@ $StateRoot = if ($env:ZED_SETTINGS_SYNC_STATE_DIR) {
 } else {
     Join-Path $env:LOCALAPPDATA "zed-settings-sync"
 }
+$ZedDataDir = if ($env:ZED_DATA_DIR) {
+    $env:ZED_DATA_DIR
+} else {
+    Join-Path $env:LOCALAPPDATA "Zed"
+}
+$ExtensionDir = if ($env:ZED_SETTINGS_SYNC_EXTENSION_DIR) {
+    $env:ZED_SETTINGS_SYNC_EXTENSION_DIR
+} else {
+    Join-Path $ZedDataDir "extensions\installed\settings-sync"
+}
 $Names = @("zed-settings-sync-lsp.exe", "zed-settings-sync-window.exe")
 
 foreach ($name in $Names) {
@@ -20,6 +30,13 @@ foreach ($name in $Names) {
         Write-Host "removed $path"
     }
 }
+
+if (Test-Path -LiteralPath $ExtensionDir) {
+    Remove-Item -LiteralPath $ExtensionDir -Recurse -Force
+    Write-Host "removed Zed extension from $ExtensionDir"
+}
+Remove-Item -LiteralPath (Join-Path $StateRoot "install-backups") -Recurse -Force -ErrorAction SilentlyContinue
+Write-Host "Restart Zed to refresh its extension index."
 
 $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
 if ($UserPath) {
@@ -32,7 +49,7 @@ if ($UserPath) {
 if ($Purge) {
     if (Test-Path -LiteralPath $StateRoot) {
         Remove-Item -LiteralPath $StateRoot -Recurse -Force
-        Write-Host "removed synchronization state and install backups: $StateRoot"
+        Write-Host "removed synchronization state: $StateRoot"
     }
     if (Test-Path -LiteralPath $Root) {
         Remove-Item -LiteralPath $Root -Recurse -Force

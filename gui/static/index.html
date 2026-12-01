@@ -31,14 +31,15 @@
     <section class="card setup-card">
       <details id="setupGuide" class="setup-guide" open>
         <summary data-i18n="setup.title">Installation guide</summary>
-        <p class="muted setup-intro" data-i18n="setup.intro">Install the extension, keep both binaries together, configure a backend, then run the first synchronization.</p>
+        <p class="muted setup-intro" data-i18n="setup.intro">Run the platform installer from the binary package, configure a backend, then run the first synchronization.</p>
         <ol class="setup-steps">
           <li>
             <strong data-i18n="setup.step1.title">Install the Zed extension</strong>
-            <p data-i18n="setup.step1.body">Run the following commands from Zed's command palette. The extension is not yet in the official marketplace, so clone or download this repository first.</p>
+            <p data-i18n="setup.step1.body">The release installer copies both binaries to PATH and installs the prebuilt extension directly into Zed's data directory. Restart Zed afterwards; no source download or dev extension is needed.</p>
             <div class="setup-commands">
-              <code>zed: install dev extension</code>
-              <code>workspace: reload</code>
+              <code>install-linux.sh</code>
+              <code>install-macos.sh</code>
+              <code>install-windows.ps1</code>
             </div>
           </li>
           <li>

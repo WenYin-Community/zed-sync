@@ -4,7 +4,8 @@ set -eu
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 PREFIX=${ZED_SETTINGS_SYNC_PREFIX:-"$HOME/.local/bin"}
 STATE_ROOT=${ZED_SETTINGS_SYNC_STATE_DIR:-"${XDG_DATA_HOME:-$HOME/.local/share}/zed-settings-sync"}
-BACKUP_ROOT="$STATE_ROOT/install-backups"
+ZED_DATA_DIR=${ZED_DATA_DIR:-"${XDG_DATA_HOME:-$HOME/.local/share}/zed"}
+EXTENSION_DIR=${ZED_SETTINGS_SYNC_EXTENSION_DIR:-"$ZED_DATA_DIR/extensions/installed/settings-sync"}
 BINARIES="zed-settings-sync-lsp zed-settings-sync-window"
 
 for binary in $BINARIES; do
@@ -13,26 +14,25 @@ for binary in $BINARIES; do
         exit 1
     fi
 done
-
-mkdir -p "$PREFIX"
-stamp=$(date +%Y%m%dT%H%M%S)
-backup_dir="$BACKUP_ROOT/$stamp"
-for binary in $BINARIES; do
-    if [ -e "$PREFIX/$binary" ]; then
-        mkdir -p "$backup_dir"
-        cp -p "$PREFIX/$binary" "$backup_dir/$binary"
+for file in extension.wasm extension.toml; do
+    if [ ! -f "$SCRIPT_DIR/$file" ]; then
+        echo "error: $file is missing next to this installer" >&2
+        exit 1
     fi
 done
 
+mkdir -p "$PREFIX"
 for binary in $BINARIES; do
     cp "$SCRIPT_DIR/$binary" "$PREFIX/$binary"
     chmod 0755 "$PREFIX/$binary"
     echo "installed $PREFIX/$binary"
 done
 
-if [ -d "$backup_dir" ]; then
-    echo "previous binaries backed up to $backup_dir"
-fi
+rm -rf "$EXTENSION_DIR"
+mkdir -p "$EXTENSION_DIR"
+cp "$SCRIPT_DIR/extension.wasm" "$SCRIPT_DIR/extension.toml" "$EXTENSION_DIR/"
+echo "installed Zed extension to $EXTENSION_DIR"
+rm -rf "$STATE_ROOT/install-backups"
 
 case ":${PATH:-}:" in
     *":$PREFIX:"*) ;;
@@ -44,5 +44,6 @@ case ":${PATH:-}:" in
 esac
 
 echo
+echo "Restart Zed to load the prebuilt extension."
 echo "Start the native settings window with:"
 echo "  zed-settings-sync-window"

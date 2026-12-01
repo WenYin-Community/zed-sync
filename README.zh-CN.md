@@ -47,29 +47,37 @@ Zed 用户设置与扩展期望清单的双向同步客户端，支持 GitHub Gi
 | Windows | x86_64 | `zed-settings-sync-lsp-x86_64-pc-windows-msvc.zip` |
 | Windows | ARM64 | `zed-settings-sync-lsp-aarch64-pc-windows-msvc.zip` |
 
-每个归档都同时包含两个二进制和当前平台的安装/卸载脚本：
+每个归档都同时包含两个二进制、预编译扩展和当前平台的安装/卸载脚本：
 
 ```text
 # Linux
 zed-settings-sync-lsp
 zed-settings-sync-window
+extension.wasm
+extension.toml
 install-linux.sh
 uninstall-linux.sh
 
 # macOS
 zed-settings-sync-lsp
 zed-settings-sync-window
+extension.wasm
+extension.toml
 install-macos.sh
 uninstall-macos.sh
 
 # Windows
 zed-settings-sync-lsp.exe
 zed-settings-sync-window.exe
+extension.wasm
+extension.toml
 install-windows.ps1
 uninstall-windows.ps1
 ```
 
 Windows 对应文件带 `.exe`。两个二进制**必须放在同一目录**，LSP 会从自身目录查找设置窗口。
+
+`extension.wasm` 是预编译的 Zed 扩展，`extension.toml` 是安装版清单。安装脚本会把它们直接写入 Zed 扩展目录，因此二进制包用户不需要源码目录，也不需要 dev extension。
 
 #### Linux
 
@@ -79,7 +87,7 @@ chmod +x install-linux.sh uninstall-linux.sh
 ./install-linux.sh
 ```
 
-安装脚本会把两个二进制复制到 `${ZED_SETTINGS_SYNC_PREFIX:-$HOME/.local/bin}`，备份已有安装并设置可执行权限；如果目录不在 `PATH` 中，会打印配置提示。启动设置窗口：
+安装脚本会把两个二进制复制到 `${ZED_SETTINGS_SYNC_PREFIX:-$HOME/.local/bin}`，把预编译扩展安装到 `${ZED_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/zed}/extensions/installed/settings-sync`；如果目录不在 `PATH` 中，会打印配置提示。升级时直接覆盖旧版本，不保留安装备份。安装后重启 Zed。启动设置窗口：
 
 ```bash
 zed-settings-sync-window
@@ -92,7 +100,7 @@ zed-settings-sync-window
 ./uninstall-linux.sh --purge
 ```
 
-`--purge` 会额外删除本机同步状态和安装备份，但不会删除钥匙串凭据，也不会修改 Zed 设置。
+`--purge` 会额外删除本机同步状态，但不会删除钥匙串凭据，也不会修改 Zed 设置。
 
 Linux 运行环境需要 WebKitGTK 4.1、GTK 3、libsoup3 和 libdbus；主流桌面环境通常已自带。
 
@@ -104,7 +112,7 @@ chmod +x install-macos.sh uninstall-macos.sh
 ./install-macos.sh
 ```
 
-安装脚本使用与 Linux 相同的 `${ZED_SETTINGS_SYNC_PREFIX:-$HOME/.local/bin}` 目标目录，自动备份已有二进制；目录不在 `PATH` 中时会打印配置提示。启动设置窗口：
+安装脚本使用与 Linux 相同的 `${ZED_SETTINGS_SYNC_PREFIX:-$HOME/.local/bin}` 目标目录，把预编译扩展安装到 Zed 数据目录；目录不在 `PATH` 中时会打印配置提示。升级时直接覆盖旧版本，不保留备份。安装后重启 Zed。启动设置窗口：
 
 ```bash
 zed-settings-sync-window
@@ -127,7 +135,7 @@ Set-Location $env:TEMP\zed-sync
 powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
 ```
 
-安装脚本会把两个可执行文件复制到 `%LOCALAPPDATA%\ZedSettingsSync\bin`，备份已有安装，并把该目录加入当前用户 `PATH`。重新打开终端后运行：
+安装脚本会把两个可执行文件复制到 `%LOCALAPPDATA%\ZedSettingsSync\bin`，把预编译扩展安装到 `%LOCALAPPDATA%\Zed\extensions\installed\settings-sync`，并把二进制目录加入当前用户 `PATH`。升级时直接覆盖旧版本，不保留备份。安装后重启 Zed。重新打开终端后运行：
 
 ```powershell
 zed-settings-sync-window.exe
@@ -140,7 +148,7 @@ powershell -ExecutionPolicy Bypass -File .\uninstall-windows.ps1
 powershell -ExecutionPolicy Bypass -File .\uninstall-windows.ps1 -Purge
 ```
 
-`-Purge` 会额外删除本机同步状态和安装备份，但不会删除 Windows 凭据管理器中的凭据，也不会修改 Zed 设置。
+`-Purge` 会额外删除本机同步状态，但不会删除 Windows 凭据管理器中的凭据，也不会修改 Zed 设置。
 
 Windows 10/11 通常已包含 WebView2 Runtime。若无，请先安装 Microsoft Edge WebView2 Runtime。
 
@@ -176,7 +184,9 @@ sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev
 
 ### 安装 Zed 扩展
 
-当前尚未进入 Zed 官方扩展市场。使用 Zed 的 dev extension 安装流程：
+二进制包的安装脚本会把预编译扩展（`extension.wasm` 和安装版 `extension.toml`）直接复制到 Zed 扩展目录。运行安装脚本后重启 Zed 即可加载；无需下载源码、执行构建或手动使用 `zed: install dev extension`。
+
+从源码构建时，仍可将本仓库作为 dev extension 安装：
 
 1. 打开命令面板，执行 `zed: install dev extension`。
 2. 选择本仓库根目录。
@@ -433,12 +443,12 @@ test_support/ 测试夹具
 
 ## 发布
 
-当前版本：**[v0.1.1](https://github.com/WenYin-Community/zed-sync/releases/tag/v0.1.1)**，包含 Linux、macOS、Windows 的 x86_64/aarch64 六组资产，每组均带对应平台的安装和卸载脚本。
+当前版本：**[v0.1.1](https://github.com/WenYin-Community/zed-sync/releases/tag/v0.1.1)**，包含 Linux、macOS、Windows 的 x86_64/aarch64 六组资产，每组均带两个二进制、预编译 Zed 扩展及对应平台的安装和卸载脚本。
 
 推送 `v*` tag 会触发 GitHub Actions：
 
 1. 为 Linux x86_64/aarch64、macOS x86_64/aarch64、Windows x86_64/aarch64 构建 LSP 和 Tauri 设置窗口。
-2. 上传同时包含两个二进制和对应安装/卸载脚本的 `zed-settings-sync-lsp-<target>.tar.gz` 或 `.zip`。
+2. 上传同时包含两个二进制、预编译 `extension.wasm` 及其安装版 `extension.toml`、对应安装/卸载脚本的 `zed-settings-sync-lsp-<target>.tar.gz` 或 `.zip`。
 3. 创建 GitHub Release。
 
 Zed 扩展从 `WenYin-Community/zed-sync` 最新稳定 Release 下载资产；LSP 从同目录发现设置窗口二进制。
@@ -463,7 +473,7 @@ Zed 扩展从 `WenYin-Community/zed-sync` 最新稳定 Release 下载资产；LS
 
 ## 已知限制
 
-- 尚未进入 Zed 官方扩展市场，首次安装需要 dev extension。
+- 尚未进入 Zed 官方扩展市场。二进制包安装脚本会把预编译扩展直接写入 Zed 数据目录；源码构建使用 dev extension。
 - Gist API 无强原子条件写入；并发覆盖窗口依赖写后核对、备份和 Gist 历史恢复。
 - WebDAV 服务器可能不支持 ETag 或条件请求，此时为降级模式。
 - 扩展版本不锁定，自动卸载不实现。

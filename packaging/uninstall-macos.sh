@@ -14,6 +14,14 @@ elif [ -n "${XDG_DATA_HOME:-}" ]; then
 else
     STATE_ROOT="$HOME/Library/Application Support/zed-settings-sync"
 fi
+if [ -n "${ZED_DATA_DIR:-}" ]; then
+    ZED_DATA_DIR="$ZED_DATA_DIR"
+elif [ -n "${XDG_DATA_HOME:-}" ]; then
+    ZED_DATA_DIR="$XDG_DATA_HOME/zed"
+else
+    ZED_DATA_DIR="$HOME/Library/Application Support/Zed"
+fi
+EXTENSION_DIR=${ZED_SETTINGS_SYNC_EXTENSION_DIR:-"$ZED_DATA_DIR/extensions/installed/settings-sync"}
 
 for binary in zed-settings-sync-lsp zed-settings-sync-window; do
     if [ -e "$PREFIX/$binary" ]; then
@@ -22,9 +30,16 @@ for binary in zed-settings-sync-lsp zed-settings-sync-window; do
     fi
 done
 
+if [ -d "$EXTENSION_DIR" ]; then
+    rm -rf "$EXTENSION_DIR"
+    echo "removed Zed extension from $EXTENSION_DIR"
+fi
+rm -rf "$STATE_ROOT/install-backups"
+echo "Restart Zed to refresh its extension index."
+
 if [ "${1:-}" = "--purge" ]; then
     rm -rf "$STATE_ROOT"
-    echo "removed synchronization state and install backups: $STATE_ROOT"
+    echo "removed synchronization state: $STATE_ROOT"
 fi
 
 echo
