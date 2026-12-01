@@ -69,5 +69,14 @@
   "extensions.notInstalled": "Not installed",
   "extensions.saved": "Extension list saved",
   "extensions.imported": "Imported non-dev extensions from this machine",
-  "extensions.loadFailed": "Could not load extensions"
+  "extensions.loadFailed": "Could not load extensions",
+  "backup.title": "Local backups",
+  "backup.refresh": "Refresh",
+  "backup.description": "Restoring a backup first saves the current files as another backup. Run synchronization afterwards to reconcile with the remote snapshot.",
+  "backup.empty": "No local backups.",
+  "backup.files": "Files: {files}",
+  "backup.restore": "Restore",
+  "backup.confirm": "Restore backup {id}? Current files will be backed up first.",
+  "backup.restored": "Restored: {files}. Run synchronization to reconcile.",
+  "backup.loadFailed": "Could not load backups"
 }

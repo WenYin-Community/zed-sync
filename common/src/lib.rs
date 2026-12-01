@@ -28,6 +28,6 @@ pub use plan::{
     LogicalItem, MergeAction, Resolutions, SyncPlan, plan_sync, plan_sync_with_resolutions,
 };
 pub use state::{
-    LocalChanges, PersistedState, StateLock, StateStore, TransactionJournal, compute_local_changes,
-    read_config_files,
+    BackupInfo, LocalChanges, PersistedState, StateLock, StateStore, TransactionJournal,
+    compute_local_changes, read_config_files,
 };

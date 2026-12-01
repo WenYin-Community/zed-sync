@@ -69,5 +69,14 @@
   "extensions.notInstalled": "未インストール",
   "extensions.saved": "拡張機能リストを保存しました",
   "extensions.imported": "このマシンの非 dev 拡張機能をインポートしました",
-  "extensions.loadFailed": "拡張機能リストを読み込めませんでした"
+  "extensions.loadFailed": "拡張機能リストを読み込めませんでした",
+  "backup.title": "ローカルバックアップ",
+  "backup.refresh": "更新",
+  "backup.description": "バックアップを復元する前に、現在のファイルを新しいバックアップとして保存します。復元後は同期を実行してリモートスナップショットと調整してください。",
+  "backup.empty": "ローカルバックアップはありません。",
+  "backup.files": "ファイル：{files}",
+  "backup.restore": "復元",
+  "backup.confirm": "バックアップ {id} を復元しますか？現在のファイルは先にバックアップされます。",
+  "backup.restored": "復元しました：{files}。同期を実行して調整してください。",
+  "backup.loadFailed": "バックアップを読み込めませんでした"
 }

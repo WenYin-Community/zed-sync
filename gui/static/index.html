@@ -161,6 +161,16 @@
       <div id="extensionsList" class="extension-list"></div>
       <p id="extensionsMessage" class="message"></p>
     </section>
+
+    <section class="card" aria-labelledby="backupsTitle">
+      <div class="section-heading">
+        <h2 id="backupsTitle" data-i18n="backup.title">Local backups</h2>
+        <button id="refreshBackups" class="secondary" type="button" data-i18n="backup.refresh">Refresh</button>
+      </div>
+      <p class="muted" data-i18n="backup.description">Restoring a backup first saves the current files as another backup. Run synchronization afterwards to reconcile with the remote snapshot.</p>
+      <div id="backupsList" class="extension-list"></div>
+      <p id="backupsMessage" class="message"></p>
+    </section>
   </main>
 
   <script src="/app.js"></script>

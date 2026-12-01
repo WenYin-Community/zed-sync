@@ -69,5 +69,14 @@
   "extensions.notInstalled": "未安裝",
   "extensions.saved": "擴充功能清單已儲存",
   "extensions.imported": "已將本機非 dev 擴充功能加入清單",
-  "extensions.loadFailed": "無法載入擴充功能清單"
+  "extensions.loadFailed": "無法載入擴充功能清單",
+  "backup.title": "本機備份",
+  "backup.refresh": "重新整理",
+  "backup.description": "還原備份前會先將目前檔案儲存為新的備份。還原後請重新同步，與遠端快照重新對齊。",
+  "backup.empty": "沒有本機備份。",
+  "backup.files": "檔案：{files}",
+  "backup.restore": "還原",
+  "backup.confirm": "還原備份 {id}？目前檔案會先自動備份。",
+  "backup.restored": "已還原：{files}。請重新同步以完成對齊。",
+  "backup.loadFailed": "無法載入備份"
 }

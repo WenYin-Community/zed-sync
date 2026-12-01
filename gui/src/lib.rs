@@ -155,6 +155,13 @@ struct CreateGistRequest {
     description: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+struct RestoreBackupRequest {
+    id: String,
+    #[serde(default)]
+    files: Vec<String>,
+}
+
 /// Starts the loopback-only graphical configuration server.
 ///
 /// # Errors
@@ -200,6 +207,8 @@ pub async fn spawn(
             get(api_extensions).post(api_save_extensions),
         )
         .route("/api/extensions/adopt", post(api_adopt_extensions))
+        .route("/api/backups", get(api_backups))
+        .route("/api/backups/restore", post(api_restore_backup))
         .with_state(state);
     let handle = tokio::spawn(async move {
         if let Err(error) = axum::serve(listener, app).await {
@@ -564,6 +573,32 @@ async fn api_save_extensions(
     write_desired_extensions(&settings_path(&state), &request.desired)
         .map_err(|error| ApiError::bad_request(error.to_string()))?;
     extensions_json(&state).map(Json)
+}
+
+async fn api_backups(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    authorize(&state, &headers)?;
+    let backups = StateStore::new(&state.state_dir)
+        .list_backups()
+        .map_err(ApiError::internal)?;
+    Ok(Json(json!({ "backups": backups })))
+}
+
+async fn api_restore_backup(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<RestoreBackupRequest>,
+) -> Result<Json<Value>, ApiError> {
+    authorize(&state, &headers)?;
+    let restored = StateStore::new(&state.state_dir)
+        .restore_backup(&state.config_dir, &request.id, &request.files)
+        .map_err(|error| ApiError::bad_request(error.to_string()))?;
+    Ok(Json(json!({
+        "restored": restored,
+        "sync_required": true,
+    })))
 }
 
 async fn api_adopt_extensions(

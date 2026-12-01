@@ -102,6 +102,7 @@ LSP 检测到尚未配置时，也会显示“Configure / Later”提示。
 - 自动同步开关、轮询间隔和可选文件范围。
 - 本机扩展导入和扩展清单编辑。
 - 同步状态、冲突选择、删除和新扩展确认。
+- 本机事务备份列表与恢复；恢复前自动备份当前文件。
 
 ### 原生 settings.json
 
@@ -202,7 +203,11 @@ zed-settings-sync ui
 zed-settings-sync status
 zed-settings-sync check
 zed-settings-sync sync
+zed-settings-sync backups
+zed-settings-sync restore --id BACKUP_ID
 ```
+
+`restore` 会先备份当前文件，再恢复指定事务备份；恢复后需重新执行 `sync` 完成远端对齐。
 
 批准删除或新增扩展：
 
@@ -293,6 +298,7 @@ test_support/ 测试夹具
 - 初始推送、拉取、远端缺失、并发锁和事务恢复。
 - WebDAV ETag、降级写入、认证错误、URL 安全。
 - WebDAV 双设备完整同步。
+- 本地事务备份列表、路径校验和恢复。
 - LSP initialize、Code Action 和命令注册。
 - 设置窗口内部 API 鉴权。
 - 五种界面语言的键集一致性和 locale 路由。

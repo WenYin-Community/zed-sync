@@ -69,5 +69,14 @@
   "extensions.notInstalled": "설치되지 않음",
   "extensions.saved": "확장 기능 목록이 저장되었습니다",
   "extensions.imported": "이 컴퓨터의 비 dev 확장 기능을 가져왔습니다",
-  "extensions.loadFailed": "확장 기능 목록을 불러올 수 없습니다"
+  "extensions.loadFailed": "확장 기능 목록을 불러올 수 없습니다",
+  "backup.title": "로컬 백업",
+  "backup.refresh": "새로 고침",
+  "backup.description": "백업을 복원하기 전에 현재 파일을 새 백업으로 저장합니다. 복원 후에는 동기화를 실행하여 원격 스냅샷과 조정하세요.",
+  "backup.empty": "로컬 백업이 없습니다.",
+  "backup.files": "파일: {files}",
+  "backup.restore": "복원",
+  "backup.confirm": "백업 {id}을(를) 복원할까요? 현재 파일은 먼저 백업됩니다.",
+  "backup.restored": "복원됨: {files}. 동기화를 실행하여 조정하세요.",
+  "backup.loadFailed": "백업을 불러올 수 없습니다"
 }

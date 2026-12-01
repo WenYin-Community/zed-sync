@@ -69,5 +69,14 @@
   "extensions.notInstalled": "未安装",
   "extensions.saved": "扩展清单已保存",
   "extensions.imported": "已把本机非 dev 扩展加入清单",
-  "extensions.loadFailed": "无法加载扩展清单"
+  "extensions.loadFailed": "无法加载扩展清单",
+  "backup.title": "本地备份",
+  "backup.refresh": "刷新",
+  "backup.description": "恢复备份前会先保存当前文件为新的备份。恢复后请重新同步，与远端快照重新对齐。",
+  "backup.empty": "没有本地备份。",
+  "backup.files": "文件：{files}",
+  "backup.restore": "恢复",
+  "backup.confirm": "恢复备份 {id}？当前文件会先自动备份。",
+  "backup.restored": "已恢复：{files}。请重新同步以完成对齐。",
+  "backup.loadFailed": "无法加载备份"
 }
